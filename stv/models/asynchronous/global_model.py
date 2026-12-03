@@ -138,6 +138,14 @@ class GlobalModel:
     def name(self):
         return self._name
 
+    @property
+    def reduction_variables(self):
+        return self._reduction[:]
+
+    @reduction_variables.setter
+    def reduction_variables(self, variables: List[str]):
+        self._reduction = list(variables)
+
     def generate(self, reduction: bool = False):
         """
         Generates model.
@@ -603,7 +611,7 @@ class GlobalModel:
             U = {alpha}
             DIS = set()
             while len(X) > 0 and len(X.difference(V)) == 0:
-                DIS.update(self._enabled_for_x(X))
+                DIS.update(self._enabled_for_x(X, state))
                 X = self._dependent_for_x(X, DIS, U)
                 U.update(X)
             if len(X) == 0 and not self._check_for_k(state,
@@ -640,15 +648,17 @@ class GlobalModel:
                         return True
         return False
 
-    def _enabled_for_x(self, X: Set[Tuple[int, int, int]]) -> Set[Tuple[int, int, int]]:
+    def _enabled_for_x(self, X: Set[Tuple[int, int, int]], state: GlobalState) -> Set[Tuple[int, int, int]]:
         result: Set[Tuple[int, int, int]] = set()
 
         for tup in X:
             transition = self._local_models[tup[0]].transitions[tup[1]][tup[2]]
             if isinstance(transition, SharedTransition):
-                for transition2 in transition.transition_list:
-                    for tr in self._local_models[transition2.agent_id].get_transitions():
-                        if tr.state_from != transition2.state_from:
+                for agent_id in transition.agents_list:
+                    local = self._local_models[agent_id]
+                    source = local.get_state_name(state.local_states[agent_id])
+                    for tr in local.get_transitions():
+                        if tr.state_from != source:
                             result.add(tr.to_tuple())
             else:
                 for tr in self._local_models[transition.agent_id].get_transitions():
@@ -678,7 +688,15 @@ class GlobalModel:
         if not isinstance(transition, SharedTransition):
             return self._new_state_after_private_transition(state, transition)
         else:
-            return self._new_state_after_shared_transitions_list(state, transition.transition_list)
+            actual = []
+            for agent_id in transition.agents_list:
+                matches = [tr for tr in self._available_transitions_in_state_for_agent(state, agent_id)
+                           if tr.shared and tr.action == transition.action]
+                if not matches:
+                    raise ValueError("Shared transition %s is not enabled for agent %s"
+                                     % (transition.action, agent_id))
+                actual.append(matches[0])
+            return self._new_state_after_shared_transitions_list(state, actual)
 
     def _add_state(self, state: GlobalState) -> int:
         # state.add_local_state_props(self._local_models)
@@ -688,6 +706,7 @@ class GlobalModel:
             state.id = state_id
             self._states.append(state)
             self._states_dict[state.to_str()] = state_id
+            self._model.resize_to_state(state_id)
             self._model.states.append(state.to_obj())
             for agent_id in self._model.coalition:
                 epistemic_state = self._get_epistemic_state(state, agent_id)

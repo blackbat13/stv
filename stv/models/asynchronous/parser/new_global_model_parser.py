@@ -10,6 +10,8 @@ from stv.models.asynchronous.global_model import LogicType
 
 
 _IDENT = r"[A-Za-z_][A-Za-z_0-9]*"
+_NUMERIC = (ast.Constant, getattr(ast, "Num", ast.Constant))
+_LITERALS = _NUMERIC + (getattr(ast, "NameConstant", ast.Constant),)
 _AGENT = re.compile(r"Agent\s+(%s)\s*:" % _IDENT)
 _TRANSITION = re.compile(
     r"(?:shared\s*\[\s*(\d+)\s*\]\s+)?(%s)(?:\s*\[\s*(%s)\s*\])?\s*:\s*"
@@ -131,14 +133,13 @@ def _guard(text):
     allowed = (ast.Expression, ast.BoolOp, ast.And, ast.Or, ast.UnaryOp, ast.Not, ast.USub,
                ast.BinOp, ast.Add, ast.Sub, ast.Mult,
                ast.Compare, ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE,
-               ast.Name, ast.Load, ast.Constant, ast.Num, ast.NameConstant)
+               ast.Name, ast.Load) + _LITERALS
     if any(not isinstance(node, allowed) for node in ast.walk(tree)):
         raise ValueError("unsupported guard expression")
     if any(isinstance(node, ast.Compare) and len(node.ops) != 1 for node in ast.walk(tree)):
         raise ValueError("chained comparisons are not supported")
-    if any(isinstance(node, (ast.Constant, ast.Num, ast.NameConstant))
-           and type(node.value if isinstance(node, ast.Constant) else
-                    node.n if isinstance(node, ast.Num) else node.value) not in (int, bool)
+    if any(isinstance(node, _LITERALS)
+           and type(node.value if hasattr(node, "value") else node.n) not in (int, bool)
            for node in ast.walk(tree)):
         raise ValueError("unsupported guard value")
     conditions = []
@@ -147,10 +148,10 @@ def _guard(text):
     for node in ast.walk(tree):
         if (isinstance(node, ast.Compare) and len(node.ops) == 1
                 and isinstance(node.left, ast.Name)
-                and isinstance(node.comparators[0], (ast.Name, ast.Constant, ast.Num, ast.NameConstant))):
+                and isinstance(node.comparators[0], (ast.Name,) + _LITERALS)):
             right = node.comparators[0]
             value = right.id if isinstance(right, ast.Name) else (
-                right.n if isinstance(right, ast.Num) else right.value)
+                right.value if hasattr(right, "value") else right.n)
             conditions.append((node.left.id, str(value),
                                operators[type(node.ops[0])]))
     return conditions, expression
@@ -182,11 +183,11 @@ def _formula(text):
             operands = []
             for part in (node.left, node.comparators[0]):
                 if not (isinstance(part, ast.Name) or
-                        isinstance(part, (ast.Constant, ast.Num)) and
-                        type(part.n if isinstance(part, ast.Num) else part.value) is int):
+                        isinstance(part, _NUMERIC) and
+                        type(part.value if hasattr(part, "value") else part.n) is int):
                     raise ValueError("formula operands must be names or nonnegative integers")
                 operands.append(part.id if isinstance(part, ast.Name) else
-                                str(part.n if isinstance(part, ast.Num) else part.value))
+                                str(part.value if hasattr(part, "value") else part.n))
             left, right = operands
             if isinstance(node.ops[0], ast.Gt) and negated:
                 return "((%s>%s)|(%s=%s))" % (right, left, left, right)

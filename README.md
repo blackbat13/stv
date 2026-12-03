@@ -56,6 +56,30 @@ python main.py verify synchronous castles
 python main.py verify synchronous bridge
 ```
 
+### Asynchronous verification
+
+The standalone CLI reads the named-local-action format described below:
+
+```
+python verify_async.py new_input_format/Voters2Candidates2.stv --algorithm fixpoint
+python verify_async.py new_input_format/Voters2Candidates2.stv --algorithm domino
+python verify_async.py new_input_format/Voters2Candidates2.stv --algorithm domino --reduce \
+    --reduction-var Voter1_vote --reduction-var Voter1_give
+```
+
+`fixpoint` (the default) reports the perfect-information upper bound and
+imperfect-information lower bound. If they disagree, the verdict is
+inconclusive. `domino` synthesizes a strategy for a single-agent reachability
+(`<>`) formula and prints its action at each assigned state; `*` is the
+existing model's non-participation action. Both modes currently accept only
+single-agent coalitions.
+
+`--reduce` enables the existing experimental partial-order reduction. Supply
+`--reduction-var` once per relevant variable, including every variable in the
+formula; include other variables whose changes must remain visible as well.
+The reduced result depends on this selection and the reduction implementation;
+it is not a general guarantee of equivalence to the full model.
+
 ### Named-local-action asynchronous format
 
 Use `NewGlobalModelParser().parse(path)` (or `parseFromString(text)`) from

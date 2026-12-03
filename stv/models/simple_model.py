@@ -294,6 +294,9 @@ class SimpleModel:
         return model
 
     def _add_transitions_to_model(self, model):
+        if self._no_states:
+            model.enlarge_transitions(self._no_states)
+            model.number_of_states = self._no_states
         for state_id in range(0, len(self._graph)):
             for transition in self._graph[state_id]:
                 model.add_transition(state_id, transition.next_state, transition.actions, transition.time)

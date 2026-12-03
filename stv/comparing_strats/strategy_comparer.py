@@ -100,9 +100,8 @@ class StrategyComparer:
         if self.is_winning(epistemic_class):
             return True, winning_strategy
 
-        # if self.is_already_visited(epistemic_class):
-        #     print(False)
-        #     return False, winning_strategy
+        if self.is_already_visited(epistemic_class):
+            return False, winning_strategy
 
         if self.already_has_strategy(epistemic_class, winning_strategy):
             # print(True)
@@ -139,18 +138,25 @@ class StrategyComparer:
         return True
 
     def dfs_check_epistemic_class(self, epistemic_class: List[int], winning_strategy: List) -> bool:
-        for state in epistemic_class:
-            (result, next_winning_strategy) = self.strategy_dfs([state],
-                                                                self.copy_strategy(winning_strategy))
-            if not result:
-                return False
-            else:
+        first = epistemic_class[0]
+        if not self.dfs_check_single_state(first, winning_strategy[first], winning_strategy):
+            return False
+        self.mark_state(first, visited=False)
+        try:
+            for state in epistemic_class[1:]:
+                (result, next_winning_strategy) = self.strategy_dfs([state],
+                                                                    self.copy_strategy(winning_strategy))
+                if not result:
+                    return False
                 self.join_strategies(winning_strategy, next_winning_strategy)
-
+        finally:
+            self.mark_state(first, visited=True)
         return True
 
     def dfs_check_single_state(self, current_state: int, strategy: List, winning_strategy: List) -> bool:
         next_states = self.get_coalition_actions_result(current_state, strategy)
+        if not next_states:
+            return False
         epistemic_classes = self.group_by_epistemic_classes(next_states)
         for i in range(0, len(epistemic_classes)):
             (result, next_winning_strategy) = self.strategy_dfs(epistemic_classes[i],
