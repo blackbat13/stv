@@ -56,6 +56,26 @@ python main.py verify synchronous castles
 python main.py verify synchronous bridge
 ```
 
+### Named-local-action asynchronous format
+
+Use `NewGlobalModelParser().parse(path)` (or `parseFromString(text)`) from
+`stv.models.asynchronous.parser` to read the format illustrated in
+`new_input_format/Voters2Candidates2.stv`. `shared[n] global[local]`
+synchronizes on `global` and exposes `local` as the agent's strategy action;
+omitting `[local]` uses the global name. Private transitions can also specify
+a local name. Agent `PERSISTENT` and `INITIAL` declarations are combined into
+the global state.
+
+The parser targets the existing non-probabilistic `GlobalModel`, not all
+features in the newer grammar. It accepts integer-literal assignments, guards
+using integer comparisons, `+`, `-`, `*`, `&&`, `||` and `!`, and ATL formulas
+with a nonempty coalition, `<>` or `[]`, and Boolean combinations of `==`,
+`!=`, or `>` comparisons. It rejects unsupported constructs, including
+probabilities, epistemic operators, arithmetic assignments, and multiple
+formula goals. Shared participant counts must match their declarations; to avoid ambiguities in
+`GlobalModel`, a shared action may occur only once per agent and source state,
+and must have the same local name across that agent's states.
+
 ## Graphical Interface
 
 There is also a graphical interface for the tool available.

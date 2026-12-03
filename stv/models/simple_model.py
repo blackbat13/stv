@@ -1,6 +1,4 @@
 from stv.logics.atl import ATLIrModel, ATLirModel, Transition
-# from stv.logics.atl.mv import MvATLirModel
-from stv.logics.sl import SLIr
 from typing import List, Set, Dict
 import ast
 import itertools
@@ -279,15 +277,6 @@ class SimpleModel:
         mvatl_model = MvATLirModel(self._no_agents, lattice)
         mvatl_model = self._copy_model(mvatl_model, self._actions, epistemic=True)
         return mvatl_model
-
-    def to_sl_perfect(self) -> SLIr:
-        """
-        Creates Strategy Logic model with perfect information
-        :return: SLIr model
-        """
-        sl_model = SLIr(self._no_agents)
-        sl_model = self._copy_model(sl_model, self._actions, epistemic=False)
-        return sl_model
 
     def _copy_model(self, model, actions, epistemic: bool):
         model = self._add_actions_to_model(actions, model)
