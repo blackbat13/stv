@@ -44,6 +44,22 @@ class NewGlobalModelParserTests(unittest.TestCase):
             for transitions in model.model.graph for transition in transitions
         ))
 
+    def test_variables_persist_by_default_only_without_persistent_declaration(self):
+        spec = """
+Agent A:
+LOCAL: [x, y]
+INITIAL: [x:=0, y:=0]
+init q0
+a: q0 -> q0 [x:=1]
+b: q0 -> q0 [y:=1]
+FORMULA: <<A>><>x==1
+"""
+        persistent_x = spec.replace("INITIAL", "PERSISTENT: [x]\nINITIAL")
+        for text, expected in ((spec, {"x": 1, "y": 0}), (persistent_x, {"x": 1})):
+            model = self.parser.parseFromString(text)
+            model.generate()
+            self.assertIn(expected, [dict(state.props) for state in model._states])
+
     def test_shared_local_names_and_formula(self):
         model = self.parser.parseFromString(MODEL)
         model.generate()

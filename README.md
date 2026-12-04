@@ -134,7 +134,9 @@ Use `NewGlobalModelParser().parse(path)` (or `parseFromString(text)`) from
 synchronizes on `global` and exposes `local` as the agent's strategy action;
 omitting `[local]` uses the global name. Private transitions can also specify
 a local name. Agent `PERSISTENT` and `INITIAL` declarations are combined into
-the global state.
+the global state. If no agent declares `PERSISTENT`, all variables (from `LOCAL`,
+`INITIAL` and transition updates) are persistent; if any agent declares it, only
+the declared variables persist.
 
 The parser targets the existing non-probabilistic `GlobalModel`, not all
 features in the newer grammar. It accepts integer-literal assignments, guards

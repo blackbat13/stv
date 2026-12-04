@@ -982,6 +982,44 @@ class ATLirModel(ATLIrModel):
 
         return result, new_epistemic_class
 
+    def maximum_formula_many_agents(self, agent_ids: List[int], winning_states: Set[int]) -> Set[int]:
+        """Greatest fixpoint: a uniform action must be enabled in the whole epistemic class and keep all
+        its successors inside the current set."""
+        result_states = set(winning_states)
+        actions = list(itertools.product(*self.get_agents_actions(agent_ids)))
+        while True:
+            kept = set()
+            strategy = [None for _ in range(self.number_of_states)]
+            for state_id in result_states:
+                if state_id in kept:
+                    continue
+                epistemic_class = self.epistemic_class_for_state_multiple_agents(state_id, agent_ids)
+                for action in actions:
+                    if self._action_keeps_class_in(agent_ids, epistemic_class, list(action), result_states):
+                        for class_state in epistemic_class:
+                            kept.add(class_state)
+                            strategy[class_state] = list(action)
+                        break
+            self.strategy = strategy
+            if kept == result_states:
+                return result_states
+            result_states = kept
+
+    def _action_keeps_class_in(self, agent_ids: List[int], epistemic_class: Set[int], actions: List[str],
+                               allowed_states: Set[int]) -> bool:
+        for class_state in epistemic_class:
+            if class_state not in allowed_states:
+                return False
+            enabled = False
+            for transition in self.transitions[class_state]:
+                if all(transition.actions[agent_id] == action for agent_id, action in zip(agent_ids, actions)):
+                    enabled = True
+                    if transition.next_state not in allowed_states:
+                        return False
+            if not enabled:
+                return False
+        return True
+
     def epistemic_class_for_state_multiple_agents(self, state_id: int, agents_ids: List[int]) -> Set[int]:
         """Common Knowledge"""
         epistemic_class = set()

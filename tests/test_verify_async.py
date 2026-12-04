@@ -99,14 +99,14 @@ class VerifyAsyncTests(unittest.TestCase):
                     else:
                         self.assertIn("Domino DFS: " + expected, result.stdout)
 
-    def test_fixpoint_reports_inconclusive_safety_approximation(self):
+    def test_fixpoint_verifies_safety_formula(self):
         spec = REACHABLE.replace("INITIAL: [x:=0]", "INITIAL: [x:=1]")
         spec = spec.replace("<>x==1", "[]x==1")
         result = self.run_cli(spec, "--verify", "--algorithm", "fixpoint", "--reduce", "--reduction-var", "x")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Upper approximation (perfect information): True", result.stdout)
-        self.assertIn("Lower approximation (imperfect information): False", result.stdout)
-        self.assertIn("Verdict: inconclusive", result.stdout)
+        self.assertIn("Lower approximation (imperfect information): True", result.stdout)
+        self.assertIn("Verdict: true", result.stdout)
 
     def test_reduction_uses_current_shared_transitions(self):
         model = NewGlobalModelParser().parseFromString(REPEATED_SHARED)

@@ -276,6 +276,8 @@ class NewGlobalModelParser:
 
         shared = {}
         initial = {}
+        all_persistent = not any("PERSISTENT" in agent["declarations"] for agent in agents)
+        variables = []
         persistent = []
         local_models = []
         for agent_id, agent in enumerate(agents):
@@ -285,6 +287,9 @@ class NewGlobalModelParser:
                 if name in initial:
                     raise ValueError("duplicate initial value for %s" % name)
                 initial[name] = value
+            if all_persistent:
+                variables.extend(agent["local"] + list(agent["initial"]))
+                variables.extend(name for transition, _ in agent["transitions"] for name in transition.props)
             persistent.extend(name for name in agent["persistent"] if name not in persistent)
             states = {agent["init"]: 0}
             transitions = [[]]
@@ -319,5 +324,7 @@ class NewGlobalModelParser:
             counts = {count for values in participants.values() for count in values}
             if counts != {len(participants)}:
                 raise ValueError("shared action %s has inconsistent participant count" % action)
+        if all_persistent:
+            persistent = list(dict.fromkeys(variables))
         return GlobalModel(local_models, [], [], persistent, [], [], LogicType.ATL, formula_text,
                            True, "asynchronous", initial)
