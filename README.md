@@ -104,6 +104,28 @@ single-agent coalitions.
 The reduced result depends on the selected variables and the reduction
 implementation; it is not a general guarantee of equivalence to the full model.
 
+### Packaging as one Python file
+
+Build a zipapp using Python's standard library:
+
+```sh
+python3 build_zipapp.py
+# Or choose a different output path:
+python3 build_zipapp.py /path/to/stv.pyz
+```
+
+The default output is `stv.pyz` in the current directory. The script does not
+overwrite an existing file. Copy the archive to a system with a compatible
+Python 3 interpreter and run it with a separate specification file:
+
+```sh
+python3 stv.pyz model.stv --verify --algorithm domino --dot-dir graphs
+```
+
+The archive includes the asynchronous CLI and project Python modules, but not
+example specifications, Python itself, or Graphviz. Graphviz is only needed to
+render the generated DOT files, not to create them.
+
 ### Named-local-action asynchronous format
 
 Use `NewGlobalModelParser().parse(path)` (or `parseFromString(text)`) from

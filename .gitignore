@@ -6,3 +6,6 @@ __pycache__/
 gui/node_modules
 
 *.pyc
+*.dot
+*.pyz
+new_input_format
