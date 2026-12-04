@@ -3,7 +3,6 @@ from typing import List, Set, Dict
 import ast
 import itertools
 import json
-from deprecated import deprecated
 
 
 class SimpleModel:
@@ -28,10 +27,6 @@ class SimpleModel:
         for _ in range(0, self._no_agents):
             self._epistemic_classes.append([])
             self._epistemic_class_membership.append([])
-
-    @deprecated
-    def set_coalition(self, coalition: List[int]):
-        self._coalition = coalition
 
     @property
     def coalition(self) -> List[int]:
@@ -106,7 +101,6 @@ class SimpleModel:
         :return: None
         """
         self.resize_to_state(max(from_state_id, to_state_id))
-        # if self.is_unique_transition(Transition(to_state_id, actions), from_state_id):
         self._graph[from_state_id].append(Transition(to_state_id, actions, time))
         self._pre_image[to_state_id].append(from_state_id)
         self._no_transitions += 1
@@ -120,14 +114,6 @@ class SimpleModel:
         """
         for agent_id in range(self._no_agents):
             self._actions[agent_id].add(actions[agent_id])
-
-    @deprecated
-    def is_unique_transition(self, transition: Transition, state_id: int) -> bool:
-        for tr in self._graph[state_id]:
-            if tr.actions == transition.actions and tr.next_state == transition.next_state:
-                return False
-
-        return True
 
     def resize_to_state(self, state_id: int):
         """
