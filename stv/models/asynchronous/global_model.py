@@ -63,6 +63,7 @@ class GlobalModel:
         elif self.isCtl():
             self._formula_obj = self._parseCtlFormula()
         self._states: List[GlobalState] = []
+        self._transition_origins: List[List[List[LocalTransition]]] = []
         self._agents_count: int = 0
         self._states_dict: Dict[str, int] = dict()
         self._stack1: List[Any] = []
@@ -125,6 +126,11 @@ class GlobalModel:
     @property
     def local_models(self):
         return self._local_models
+
+    @property
+    def transition_origins(self):
+        """Local transitions corresponding to each global graph edge."""
+        return self._transition_origins
 
     @property
     def states_count(self):
@@ -705,6 +711,7 @@ class GlobalModel:
             state_id = len(self._states)
             state.id = state_id
             self._states.append(state)
+            self._transition_origins.append([])
             self._states_dict[state.to_str()] = state_id
             self._model.resize_to_state(state_id)
             self._model.states.append(state.to_obj())
@@ -767,6 +774,8 @@ class GlobalModel:
     def _add_transition(self, state_from: int, state_to: int, transition: LocalTransition):
         self._transitions_count += 1
         self._model.add_transition(state_from, state_to, self._create_list_of_actions(transition))
+        origins = transition.transition_list if isinstance(transition, SharedTransition) else [transition]
+        self._transition_origins[state_from].append(list(origins))
 
     def _add_synchronous_transitions(self, state_from: int, state_to: int, transitions: List[LocalTransition]):
         self._transitions_count += 1
@@ -775,6 +784,7 @@ class GlobalModel:
             actions[tran.agent_id] = tran.action
 
         self._model.add_transition(state_from, state_to, actions)
+        self._transition_origins[state_from].append(list(transitions))
 
     def _create_list_of_actions(self, transition: LocalTransition) -> List[str]:
         actions = ['*' for _ in range(self._agents_count)]

@@ -2,9 +2,12 @@
 
 import argparse
 import re
+import sys
 import time
+from pathlib import Path
 
 from stv.comparing_strats import StrategyComparer
+from stv.models.asynchronous.dot_graph import global_model_dot, local_model_dot, strategy_outcome
 from stv.models.asynchronous.parser import NewGlobalModelParser
 from stv.parsers import FormulaParser, TemporalOperator
 from stv.parsers.formula_parser import SimpleExpression
@@ -20,17 +23,26 @@ def _formula_variables(expression):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="Verify an asynchronous model in the named-local-action format."
+        description="Generate DOT graphs and optionally verify an asynchronous model."
     )
     parser.add_argument("specification", help="path to the model specification")
-    parser.add_argument("--algorithm", choices=("domino", "fixpoint"), default="fixpoint",
-                        help="verification algorithm (default: fixpoint)")
+    parser.add_argument("--verify", action="store_true", help="run verification after generation")
+    parser.add_argument("--algorithm", choices=("domino", "fixpoint"),
+                        help="verification algorithm (requires --verify; default: fixpoint)")
     parser.add_argument("--reduce", action="store_true",
                         help="generate a partial-order-reduced model")
     parser.add_argument("--reduction-var", action="append", default=[], metavar="NAME",
                         help="variable to preserve during reduction; repeat for each variable")
+    parser.add_argument("--dot-dir", default=".", metavar="DIRECTORY",
+                        help="directory for DOT files (default: current directory)")
+    parser.add_argument("--global-only", action="store_true",
+                        help="write only the global model DOT file")
+    parser.add_argument("--overwrite", action="store_true",
+                        help="overwrite existing DOT files")
     args = parser.parse_args(argv)
 
+    if args.algorithm and not args.verify:
+        parser.error("--algorithm requires --verify")
     if args.reduction_var and not args.reduce:
         parser.error("--reduction-var requires --reduce")
     if any(not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", name) for name in args.reduction_var):
@@ -42,9 +54,9 @@ def main(argv=None):
         parser.error(str(exc))
 
     formula = FormulaParser().parseAtlFormula(model.formula)
-    if len(formula.agents) != 1:
+    if args.verify and len(formula.agents) != 1:
         parser.error("verification currently supports only single-agent coalitions")
-    if args.algorithm == "domino" and formula.temporalOperator != TemporalOperator.F:
+    if args.verify and args.algorithm == "domino" and formula.temporalOperator != TemporalOperator.F:
         parser.error("Domino DFS supports only reachability (<>) formulas")
     if args.reduce:
         missing = _formula_variables(formula.expression) - set(args.reduction_var)
@@ -61,7 +73,12 @@ def main(argv=None):
           ("reduced (experimental)" if args.reduce else "unreduced",
            model.states_count, model.transitions_count, elapsed))
 
-    if args.algorithm == "fixpoint":
+    algorithm = args.algorithm or "fixpoint"
+    strategy = None
+    highlighted = set()
+    if not args.verify:
+        print("Verification: skipped")
+    elif algorithm == "fixpoint":
         upper = model.verify_approximation(True)
         lower = model.verify_approximation(False)
         print("Upper approximation (perfect information): %s; time: %.6fs" % upper[:2])
@@ -70,6 +87,8 @@ def main(argv=None):
             raise RuntimeError("inconsistent approximation results: lower is true but upper is false")
         verdict = "true" if lower[0] else "false" if not upper[0] else "inconclusive"
         print("Verdict: %s" % verdict)
+        if lower[0]:
+            strategy = lower[3]
     else:
         agent_id = model.get_agent()
         comparer = StrategyComparer(model.model, model.get_actions()[agent_id])
@@ -82,6 +101,37 @@ def main(argv=None):
             for state, actions in enumerate(strategy):
                 if actions is not None:
                     print("  %d: %s" % (state, actions[0]))
+        else:
+            strategy = None
+
+    if strategy is not None:
+        try:
+            highlighted = strategy_outcome(model, strategy, model.get_agent(),
+                                           set(model.get_formula_winning_states()),
+                                           formula.temporalOperator)
+        except ValueError as exc:
+            if algorithm == "domino":
+                raise RuntimeError("Domino DFS produced an invalid strategy: %s" % exc) from exc
+            print("Warning: fixpoint strategy could not be highlighted: %s" % exc, file=sys.stderr)
+
+    dot_dir = Path(args.dot_dir)
+    prefix = Path(args.specification).stem
+    files = [(dot_dir / (prefix + "-GlobalModel.dot"), global_model_dot(model, highlighted))]
+    if not args.global_only:
+        files.extend((dot_dir / (prefix + "-LocalModel_" + local.agent_name + ".dot"),
+                      local_model_dot(local)) for local in model.local_models)
+    try:
+        dot_dir.mkdir(parents=True, exist_ok=True)
+        if not args.overwrite:
+            for path, _ in files:
+                if path.exists() or path.is_symlink():
+                    raise FileExistsError("DOT file already exists: %s (use --overwrite)" % path)
+        for path, contents in files:
+            with path.open("w" if args.overwrite else "x", encoding="utf-8") as output:
+                output.write(contents)
+            print("DOT: %s" % path)
+    except OSError as exc:
+        parser.error(str(exc))
     return 0
 
 

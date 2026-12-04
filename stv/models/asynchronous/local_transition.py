@@ -23,6 +23,7 @@ class LocalTransition:
         self._id: int = -1
         self._agent_id = -1
         self._action: str = action
+        self._display_name: str = action
         self._shared: bool = shared
         self._state_from: str = state_from
         self._state_to: str = state_to
@@ -87,6 +88,11 @@ class LocalTransition:
     def action(self) -> str:
         """Agent action assigned to this transition."""
         return self._action
+
+    @property
+    def display_name(self) -> str:
+        """Original transition name, before internal action renaming."""
+        return self._display_name
 
     @action.setter
     def action(self, val: str):
@@ -160,6 +166,7 @@ class SharedTransition(LocalTransition):
         self.i: int = local_transition.i
         self.j: int = local_transition.j
         self._prot_name: str = local_transition.prot_name
+        self._display_name: str = local_transition.display_name
 
     def __eq__(self, other) -> bool:
         if isinstance(other, SharedTransition):
