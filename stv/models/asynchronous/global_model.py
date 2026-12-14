@@ -138,6 +138,11 @@ class GlobalModel:
         return self._transition_origins
 
     @property
+    def states(self):
+        """Generated global states."""
+        return self._states
+
+    @property
     def states_count(self):
         return len(self._states)
 

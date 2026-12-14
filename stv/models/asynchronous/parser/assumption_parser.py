@@ -232,7 +232,7 @@ class AssumptionParser:
                         if transition["guard"]:
                             visible.update(re.findall(_IDENT, transition["guard"]))
             group["visible"] = visible
-        spec = AssumptionSpecification(agents, group_list, semantics or "synchronous")
+        spec = AssumptionSpecification(agents, group_list, semantics or "asynchronous")
         if not any(group["formula"] for group in group_list):
             raise ValueError("assumption specification requires a FORMULA in at least one group")
         for _, text in self.generate(spec):

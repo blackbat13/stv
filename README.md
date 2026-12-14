@@ -134,6 +134,45 @@ actions; it cannot be combined with `--reduce`.
 
 Existing files are not overwritten unless `--overwrite` is given.
 
+### Checking A-bisimulation
+
+```sh
+python3 verify_async.py first.stv --check-bisimulation second.stv mapping.txt
+```
+
+Both models are generated according to their own `SEMANTICS` and checked with
+`SimpleModel.check_bisimulation`; `A` is the first agent of the models' formulas
+(it must be the same agent, in the same position, in both). That check works in one
+direction, so it is run from the first model to the second and, with the mapping
+inverted, from the second to the first. The output reports both directions and
+`A-bisimilar: True` only if both succeed.
+
+The mapping file has one rule per line (`#` starts a comment):
+
+```
+<state pattern of first model> -> <state pattern of second model>
+```
+
+A pattern is `*` (all states) or comma-separated `name=value` terms, where `name` is
+an agent (its local state) or a variable (its integer value). A rule relates every
+matching state of the first model to every matching state of the second, but only
+pairs with identical variable values, since states that disagree on a variable are
+never bisimilar. Every state of both models must end up related to some state of
+the other, and a pattern matching no state is an error. Example
+(`stv/models/asynchronous/specs/bisimulation/`), where the second model renames the
+controller states:
+
+```
+# trains_mapping.txt
+Controller=green -> Controller=open
+Controller=red   -> Controller=closed
+```
+
+```sh
+python3 verify_async.py specs/bisimulation/trains.stv \
+    --check-bisimulation specs/bisimulation/trains_renamed.stv specs/bisimulation/trains_mapping.txt
+```
+
 ### Packaging as one Python file
 
 Build a zipapp using Python's standard library:

@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 from stv.comparing_strats import StrategyComparer
+from stv.models.asynchronous.bisimulation import check_bisimulation_files
 from stv.models.asynchronous.dot_graph import global_model_dot, local_model_dot, strategy_outcome
 from stv.models.asynchronous.parser import AssumptionParser, NewGlobalModelParser
 from stv.parsers import FormulaParser, TemporalOperator
@@ -46,6 +47,20 @@ def _generate_assumptions(parser, args):
     return 0
 
 
+def _check_bisimulation(parser, args):
+    if (args.verify or args.reduce or args.reduction_var or args.global_only or args.algorithm
+            or args.generate_assumptions is not None):
+        parser.error("--check-bisimulation cannot be combined with other modes or options")
+    try:
+        forward, backward = check_bisimulation_files(args.specification, *args.check_bisimulation)
+    except (OSError, UnicodeError, ValueError) as exc:
+        parser.error(str(exc))
+    print("First to second model: %s" % forward)
+    print("Second to first model: %s" % backward)
+    print("A-bisimilar: %s" % (forward and backward))
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Generate DOT graphs and optionally verify an asynchronous model."
@@ -68,7 +83,14 @@ def main(argv=None):
                         help="treat the specification as an assumption specification (agents divided "
                              "into Groups) and write one model specification per group, plus the "
                              "global model, to DIRECTORY; nothing is verified")
+    parser.add_argument("--check-bisimulation", nargs=2, metavar=("SECOND_SPECIFICATION", "MAPPING"),
+                        help="check A-bisimulation between the specification and SECOND_SPECIFICATION, "
+                             "where A is the first agent of the formulas and MAPPING relates states "
+                             "of the first model to states of the second (format in the README)")
     args = parser.parse_args(argv)
+
+    if args.check_bisimulation is not None:
+        return _check_bisimulation(parser, args)
 
     if args.generate_assumptions is not None:
         return _generate_assumptions(parser, args)

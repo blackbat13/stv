@@ -1,0 +1,6 @@
+# Each rule relates states of trains.stv (left) to states of trains_renamed.stv (right).
+# A pattern is "*" or comma-separated "name=value" terms: an agent name with its local
+# state, or a variable with its integer value.
+
+Controller=green -> Controller=open
+Controller=red   -> Controller=closed
