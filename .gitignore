@@ -9,3 +9,4 @@ gui/node_modules
 *.dot
 *.pyz
 new_input_format
+out

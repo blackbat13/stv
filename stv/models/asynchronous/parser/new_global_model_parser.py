@@ -10,6 +10,7 @@ from stv.models.asynchronous.global_model import LogicType
 
 
 _IDENT = r"[A-Za-z_][A-Za-z_0-9]*"
+SEMANTICS = ("asynchronous", "synchronous")
 _NUMERIC = (ast.Constant, getattr(ast, "Num", ast.Constant))
 _LITERALS = _NUMERIC + (getattr(ast, "NameConstant", ast.Constant),)
 _AGENT = re.compile(r"Agent\s+(%s)\s*:" % _IDENT)
@@ -66,6 +67,9 @@ def _statements(text):
         elif token in ("LOCAL", "PERSISTENT", "INITIAL"):
             take(":")
             bracket()
+        elif token == "SEMANTICS":
+            take(":")
+            take()
         elif token == "init":
             if index < len(tokens) and tokens[index][0] == ":":
                 take(":")
@@ -216,6 +220,7 @@ class NewGlobalModelParser:
         agents = []
         current = None
         formula = None
+        semantics = None
         for line_number, line in _statements("".join(
                 line if line.endswith("\n") else line + "\n" for line in lines)):
             try:
@@ -227,6 +232,12 @@ class NewGlobalModelParser:
                     current = {"name": name, "local": [], "persistent": [], "initial": {},
                                "init": None, "transitions": [], "declarations": set()}
                     agents.append(current)
+                elif re.match(r"^SEMANTICS\s*:", line):
+                    if semantics is not None:
+                        raise ValueError("duplicate SEMANTICS")
+                    semantics = line.split(":", 1)[1].strip()
+                    if semantics not in SEMANTICS:
+                        raise ValueError("SEMANTICS must be one of: %s" % ", ".join(SEMANTICS))
                 elif re.match(r"^FORMULA\s*:", line):
                     if formula is not None:
                         raise ValueError("duplicate FORMULA")
@@ -327,4 +338,4 @@ class NewGlobalModelParser:
         if all_persistent:
             persistent = list(dict.fromkeys(variables))
         return GlobalModel(local_models, [], [], persistent, [], [], LogicType.ATL, formula_text,
-                           True, "asynchronous", initial)
+                           True, semantics or "asynchronous", initial)

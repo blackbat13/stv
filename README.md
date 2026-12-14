@@ -118,8 +118,14 @@ python3 verify_async.py stv/models/asynchronous/specs/assumption/TrainsAssumptio
 python3 verify_async.py out/TrainsAssumption-assumption-1.stv --verify
 ```
 
-- `<name>-global.stv`: all agents with the first group formula.
-- `<name>-assumption-<group>.stv`: one per group with a formula. The group's agents
+An optional top-level `SEMANTICS: asynchronous|synchronous` line (also accepted in
+ordinary models; default `asynchronous`) selects how the global model is generated.
+`synchronous` additionally synchronizes agents over variables, not only over shared
+actions; it cannot be combined with `--reduce`.
+
+- `<name>-global.stv`: all agents with the first group formula, using the
+  specification's `SEMANTICS` (default `asynchronous`).
+- `<name>-assumption-<group>.stv`: one per group with a formula, always with `SEMANTICS: synchronous`. The group's agents
   are unchanged; agents of other groups are abstracted. Each group sees its agents'
   `LOCAL` variables, the variables they read in guards or update, and the formula
   variables. For all other agents, comparisons over unseen variables are treated

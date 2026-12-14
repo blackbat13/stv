@@ -114,6 +114,11 @@ class GlobalModel:
         return result
 
     @property
+    def semantics(self) -> str:
+        """Semantics used for model generation: "asynchronous" or "synchronous"."""
+        return self._semantics
+
+    @property
     def formula(self):
         """Formula string"""
         return self._formula

@@ -9,7 +9,9 @@ The specification is a model in the new format whose agents are divided into gro
     Group 2:
     Agent B: ...
 
-For every group with a FORMULA a separate specification is produced. In it the agents of
+An optional ``SEMANTICS: asynchronous|synchronous`` line sets the semantics of the global model.
+For every group with a FORMULA a separate specification is produced, with ``SEMANTICS: synchronous``
+(synchronization over variables rather than only actions). In it the agents of
 the other groups are abstracted: variables outside the group's view are removed from their
 guards (treated as true), updates, and declarations.
 """
@@ -19,7 +21,7 @@ import re
 from pathlib import Path
 
 from stv.models.asynchronous.parser.new_global_model_parser import (
-    NewGlobalModelParser, _AGENT, _IDENT, _TRANSITION, _assignments, _formula, _guard, _names, _statements)
+    NewGlobalModelParser, SEMANTICS, _AGENT, _IDENT, _TRANSITION, _assignments, _formula, _guard, _names, _statements)
 
 _GROUP = re.compile(r"\s*Group\s+(\w+)\s*:\s*(?:#.*)?")
 _COMPARISONS = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">="}
@@ -81,22 +83,23 @@ def _render_guard(text, visible):
 class AssumptionSpecification:
     """Parsed assumption specification with its agent groups."""
 
-    def __init__(self, agents, groups):
+    def __init__(self, agents, groups, semantics="asynchronous"):
         self.agents = agents
         self.groups = groups
+        self.semantics = semantics
 
     def group_models(self, group):
         """Specification text for one group, with the other agents abstracted."""
         visible = set(group["visible"])
-        return self._render(visible, set(group["agents"]), group["formula"])
+        return self._render(visible, set(group["agents"]), group["formula"], "synchronous")
 
     def global_model(self):
         """Specification text containing all agents and the first group formula."""
         formula = next((group["formula"] for group in self.groups if group["formula"]), None)
-        return self._render(None, set(), formula)
+        return self._render(None, set(), formula, self.semantics)
 
-    def _render(self, visible, kept, formula):
-        lines = []
+    def _render(self, visible, kept, formula, semantics):
+        lines = ["SEMANTICS: " + semantics, ""]
         for agent in self.agents:
             lines.extend(self._render_agent(agent, None if agent["name"] in kept else visible))
             lines.append("")
@@ -161,7 +164,14 @@ class AssumptionParser:
         agents, groups = [], {name: {"name": name, "agents": [], "formula": None, "coalition": []}
                               for name in names}
         current = None
+        semantics = None
         for index, (number, statement) in enumerate(statements):
+            if statement.startswith("SEMANTICS"):
+                value = statement.split(":", 1)[1].strip()
+                if semantics is not None or value not in SEMANTICS:
+                    raise ValueError("line %d: duplicate or invalid SEMANTICS" % number)
+                semantics = value
+                continue
             owners = [name for line, name in headers if line <= number]
             if not owners:
                 raise ValueError("line %d: expected a Group header" % number)
@@ -222,7 +232,7 @@ class AssumptionParser:
                         if transition["guard"]:
                             visible.update(re.findall(_IDENT, transition["guard"]))
             group["visible"] = visible
-        spec = AssumptionSpecification(agents, group_list)
+        spec = AssumptionSpecification(agents, group_list, semantics or "synchronous")
         if not any(group["formula"] for group in group_list):
             raise ValueError("assumption specification requires a FORMULA in at least one group")
         for _, text in self.generate(spec):

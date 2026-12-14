@@ -48,8 +48,19 @@ class AssumptionParserTests(unittest.TestCase):
         abstracted = dict(AssumptionParser.generate(AssumptionParser().parseString(spec)))["assumption-1"]
         self.assertIn("[a != 0 || a != 1]", abstracted)
 
+    def test_group_models_use_synchronous_semantics(self):
+        spec = "SEMANTICS: synchronous\n" + SPEC
+        parsed = AssumptionParser().parseString(spec)
+        specs = dict(AssumptionParser.generate(parsed))
+        self.assertTrue(specs["global"].startswith("SEMANTICS: synchronous"))
+        default = dict(AssumptionParser.generate(AssumptionParser().parseString(SPEC)))
+        self.assertTrue(default["global"].startswith("SEMANTICS: asynchronous"))
+        self.assertTrue(default["assumption-1"].startswith("SEMANTICS: synchronous"))
+        self.assertEqual(NewGlobalModelParser().parseFromString(default["assumption-1"]).semantics, "synchronous")
+        self.assertEqual(NewGlobalModelParser().parseFromString(default["global"]).semantics, "asynchronous")
+
     def test_invalid_specifications(self):
-        for text in ("Agent A:\ninit q0\nFORMULA: <<A>><>x==1", SPEC.replace("<<A>>", "<<B>>")):
+        for text in ("SEMANTICS: other\n" + SPEC, "Agent A:\ninit q0\nFORMULA: <<A>><>x==1", SPEC.replace("<<A>>", "<<B>>")):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 AssumptionParser().parseString(text)
 

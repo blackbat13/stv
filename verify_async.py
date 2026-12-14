@@ -97,6 +97,9 @@ def main(argv=None):
                          % ", ".join(sorted(missing)))
         model.reduction_variables = args.reduction_var
 
+    if args.reduce and model.semantics != "asynchronous":
+        parser.error("--reduce supports only SEMANTICS: asynchronous")
+
     start = time.perf_counter()
     model.generate(reduction=args.reduce)
     elapsed = time.perf_counter() - start
