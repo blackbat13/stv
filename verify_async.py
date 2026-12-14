@@ -8,7 +8,7 @@ from pathlib import Path
 
 from stv.comparing_strats import StrategyComparer
 from stv.models.asynchronous.dot_graph import global_model_dot, local_model_dot, strategy_outcome
-from stv.models.asynchronous.parser import NewGlobalModelParser
+from stv.models.asynchronous.parser import AssumptionParser, NewGlobalModelParser
 from stv.parsers import FormulaParser, TemporalOperator
 from stv.parsers.formula_parser import SimpleExpression
 
@@ -19,6 +19,31 @@ def _formula_variables(expression):
     if isinstance(expression, str) and re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", expression):
         return {expression}
     return set()
+
+
+def _generate_assumptions(parser, args):
+    if args.verify or args.reduce or args.reduction_var or args.global_only or args.algorithm:
+        parser.error("--generate-assumptions cannot be combined with verification or reduction options")
+    try:
+        files = list(AssumptionParser().generate(AssumptionParser().parseFile(args.specification)))
+    except (OSError, UnicodeError, ValueError) as exc:
+        parser.error(str(exc))
+    directory = Path(args.generate_assumptions)
+    stem = Path(args.specification).stem
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        paths = [directory / ("%s-%s.stv" % (stem, name)) for name, _ in files]
+        if not args.overwrite:
+            for path in paths:
+                if path.exists() or path.is_symlink():
+                    raise FileExistsError("specification already exists: %s (use --overwrite)" % path)
+        for path, (_, contents) in zip(paths, files):
+            with path.open("w" if args.overwrite else "x", encoding="utf-8") as output:
+                output.write(contents)
+            print("Specification: %s" % path)
+    except OSError as exc:
+        parser.error(str(exc))
+    return 0
 
 
 def main(argv=None):
@@ -39,7 +64,14 @@ def main(argv=None):
                         help="write only the global model DOT file")
     parser.add_argument("--overwrite", action="store_true",
                         help="overwrite existing DOT files")
+    parser.add_argument("--generate-assumptions", metavar="DIRECTORY",
+                        help="treat the specification as an assumption specification (agents divided "
+                             "into Groups) and write one model specification per group, plus the "
+                             "global model, to DIRECTORY; nothing is verified")
     args = parser.parse_args(argv)
+
+    if args.generate_assumptions is not None:
+        return _generate_assumptions(parser, args)
 
     if args.algorithm and not args.verify:
         parser.error("--algorithm requires --verify")

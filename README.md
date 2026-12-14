@@ -104,6 +104,30 @@ single-agent coalitions.
 The reduced result depends on the selected variables and the reduction
 implementation; it is not a general guarantee of equivalence to the full model.
 
+### Assumption-guarantee reasoning
+
+`--generate-assumptions DIRECTORY` treats the specification as an *assumption
+specification*: a model in the named-local-action format whose agents are divided
+into groups with `Group <name>:` headers. A group may contain a `FORMULA` whose
+coalition names only agents of that group (see
+`stv/models/asynchronous/specs/assumption/TrainsAssumption.stv`). Nothing is verified; the command writes
+ordinary model specifications that can be verified separately:
+
+```sh
+python3 verify_async.py stv/models/asynchronous/specs/assumption/TrainsAssumption.stv --generate-assumptions out
+python3 verify_async.py out/TrainsAssumption-assumption-1.stv --verify
+```
+
+- `<name>-global.stv`: all agents with the first group formula.
+- `<name>-assumption-<group>.stv`: one per group with a formula. The group's agents
+  are unchanged; agents of other groups are abstracted. Each group sees its agents'
+  `LOCAL` variables, the variables they read in guards or update, and the formula
+  variables. For all other agents, comparisons over unseen variables are treated
+  as true in guards (negations are pushed down so this only adds behaviour), and
+  updates and `LOCAL`/`PERSISTENT`/`INITIAL` entries for unseen variables are dropped.
+
+Existing files are not overwritten unless `--overwrite` is given.
+
 ### Packaging as one Python file
 
 Build a zipapp using Python's standard library:

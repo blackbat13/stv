@@ -1,244 +1,238 @@
-import copy
+"""Assumption-guarantee decomposition of named-local-action asynchronous models.
 
-from stv.models.asynchronous.global_model import LogicType
-from stv.tools import StringTools
-from stv.models.asynchronous import GlobalModel
-from stv.models.asynchronous.parser.local_model_parser import LocalModelParser
-from typing import List, Dict
-import base64
+The specification is a model in the new format whose agents are divided into groups::
+
+    Group 1:
+    Agent A: ...
+    FORMULA: <<A>><>x==1
+
+    Group 2:
+    Agent B: ...
+
+For every group with a FORMULA a separate specification is produced. In it the agents of
+the other groups are abstracted: variables outside the group's view are removed from their
+guards (treated as true), updates, and declarations.
+"""
+
+import ast
+import re
+from pathlib import Path
+
+from stv.models.asynchronous.parser.new_global_model_parser import (
+    NewGlobalModelParser, _AGENT, _IDENT, _TRANSITION, _assignments, _formula, _guard, _names, _statements)
+
+_GROUP = re.compile(r"\s*Group\s+(\w+)\s*:\s*(?:#.*)?")
+_COMPARISONS = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">="}
+_NEGATED = {ast.Eq: "!=", ast.NotEq: "==", ast.Lt: ">=", ast.LtE: ">", ast.Gt: "<=", ast.GtE: "<"}
+
+
+def _names_in(node):
+    return {child.id for child in ast.walk(node) if isinstance(child, ast.Name)}
+
+
+def _operand(node):
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Constant):
+        return str(node.value)
+    if isinstance(node, ast.UnaryOp):
+        return "-" + _operand(node.operand)
+    if isinstance(node, ast.BinOp):
+        operator = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*"}[type(node.op)]
+        return "(%s %s %s)" % (_operand(node.left), operator, _operand(node.right))
+    raise ValueError("unsupported guard expression")
+
+
+def _restrict(node, visible, negated=False):
+    """Render a guard keeping only comparisons over visible variables.
+
+    A comparison over any other variable is replaced by true (None), which can only
+    enable more behaviour; negations are pushed down so that this stays an over-approximation.
+    """
+    if isinstance(node, ast.BoolOp):
+        parts = [_restrict(value, visible, negated) for value in node.values]
+        parts = [part if part is None or not re.search(r"&&|\|\|", part) else "(%s)" % part
+                 for part in parts]
+        conjunction = isinstance(node.op, ast.And) != negated
+        if conjunction:
+            parts = [part for part in parts if part is not None]
+            return " && ".join(parts) if parts else None
+        if any(part is None for part in parts):
+            return None
+        return " || ".join(parts)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        return _restrict(node.operand, visible, not negated)
+    if isinstance(node, ast.Compare):
+        if not _names_in(node) <= visible:
+            return None
+        operators = _NEGATED if negated else _COMPARISONS
+        return "%s %s %s" % (_operand(node.left), operators[type(node.ops[0])], _operand(node.comparators[0]))
+    raise ValueError("unsupported guard expression")
+
+
+def _render_guard(text, visible):
+    """Return the guard rewritten for the given visible variables, or "" if nothing remains."""
+    if not text:
+        return ""
+    _, expression = _guard(text)
+    return _restrict(ast.parse(expression, mode="eval").body, visible) or ""
+
+
+class AssumptionSpecification:
+    """Parsed assumption specification with its agent groups."""
+
+    def __init__(self, agents, groups):
+        self.agents = agents
+        self.groups = groups
+
+    def group_models(self, group):
+        """Specification text for one group, with the other agents abstracted."""
+        visible = set(group["visible"])
+        return self._render(visible, set(group["agents"]), group["formula"])
+
+    def global_model(self):
+        """Specification text containing all agents and the first group formula."""
+        formula = next((group["formula"] for group in self.groups if group["formula"]), None)
+        return self._render(None, set(), formula)
+
+    def _render(self, visible, kept, formula):
+        lines = []
+        for agent in self.agents:
+            lines.extend(self._render_agent(agent, None if agent["name"] in kept else visible))
+            lines.append("")
+        lines.append("FORMULA: " + formula)
+        return "\n".join(lines) + "\n"
+
+    @staticmethod
+    def _render_agent(agent, visible):
+        def keep(names):
+            return [name for name in names if visible is None or name in visible]
+
+        lines = ["Agent %s:" % agent["name"]]
+        if agent["local"] is not None:
+            lines.append("LOCAL: [%s]" % ", ".join(keep(agent["local"])))
+        if agent["persistent"] is not None:
+            lines.append("PERSISTENT: [%s]" % ", ".join(keep(agent["persistent"])))
+        if agent["initial"] is not None:
+            lines.append("INITIAL: [%s]" % ", ".join(
+                "%s:=%d" % (name, value) for name, value in agent["initial"].items()
+                if visible is None or name in visible))
+        lines.append("init " + agent["init"])
+        for transition in agent["transitions"]:
+            text = ""
+            if transition["count"] is not None:
+                text += "shared[%s] " % transition["count"]
+            text += transition["action"]
+            if transition["local"] is not None:
+                text += "[%s]" % transition["local"]
+            guard = (re.sub(r"\(\s+|\s+\)", lambda m: m.group().strip(), transition["guard"])
+                     if visible is None else _render_guard(transition["guard"], visible))
+            text += ": %s%s -> %s" % (transition["source"], " [%s]" % guard.strip() if guard else "",
+                                      transition["target"])
+            updates = ["%s:=%d" % (name, value) for name, value in transition["updates"].items()
+                       if visible is None or name in visible]
+            if updates:
+                text += " [%s]" % ", ".join(updates)
+            lines.append(text)
+        return lines
 
 
 class AssumptionParser:
-    """
-    Parser for the global model.
-    """
+    """Parse an assumption specification and generate per-group model specifications."""
 
-    def __init__(self):
-        pass
+    def parseFile(self, file_name) -> AssumptionSpecification:
+        return self.parseString(Path(file_name).read_text(encoding="utf-8"))
 
-    def parseBase64String(self, base64String: str) -> List[GlobalModel]:
-        """
-        Parse model from the base64 string.
-        :param string: Base64 model string.
-        :return: List[GlobalModel].
-        """
-        string = base64.b64decode(base64String).decode("UTF-8")
-        return self.parseString(string)
+    def parseString(self, text) -> AssumptionSpecification:
+        lines = text.splitlines()
+        headers = []
+        for number, line in enumerate(lines, 1):
+            match = _GROUP.fullmatch(line)
+            if match:
+                headers.append((number, match.group(1)))
+                lines[number - 1] = ""
+        if not headers:
+            raise ValueError("assumption specification requires at least one Group")
+        names = [name for _, name in headers]
+        if len(set(names)) != len(names):
+            raise ValueError("duplicate group name")
 
-    def parseLines(self, lines: List[str]):
-        local_models = []
-        reduction = []
-        bounded_vars = []
-        persistent = []
-        coalition = []
-        goal = []
-        logicType = LogicType.ATL
-        formula = ""
-        show_epistemic = True
-        semantics = "synchronous"
-        i = 0
-        initial = {}
-        groups = []
-        while i < len(lines):
-            # print(f"LOG: parsing line{i}")
-            if StringTools.is_blank_line(lines[i]) or self._is_comment_line(lines[i]):
-                i += 1
+        statements = list(_statements("\n".join(lines) + "\n"))
+        agents, groups = [], {name: {"name": name, "agents": [], "formula": None, "coalition": []}
+                              for name in names}
+        current = None
+        for index, (number, statement) in enumerate(statements):
+            owners = [name for line, name in headers if line <= number]
+            if not owners:
+                raise ValueError("line %d: expected a Group header" % number)
+            group = groups[owners[-1]]
+            try:
+                if statement.startswith("FORMULA"):
+                    if group["formula"] is not None:
+                        raise ValueError("duplicate FORMULA in group %s" % group["name"])
+                    end = statements[index + 1][0] if index + 1 < len(statements) else len(lines) + 1
+                    raw = " ".join(re.sub(r"#.*", "", line) for line in lines[number - 1:end - 1])
+                    raw = raw.split(":", 1)[1].strip()
+                    group["formula"] = " ".join(raw.split())
+                    group["coalition"] = _formula(raw)[1]
+                    group["formula_names"] = set(re.findall(
+                        _IDENT, re.sub(r"^(FG|GF|F|G)", "", _formula(raw)[0].split(">>", 1)[1])))
+                    current = None
+                elif _AGENT.fullmatch(statement):
+                    name = _AGENT.fullmatch(statement).group(1)
+                    if any(agent["name"] == name for agent in agents):
+                        raise ValueError("duplicate agent %s" % name)
+                    current = {"name": name, "group": group["name"], "local": None, "persistent": None,
+                               "initial": None, "init": None, "transitions": []}
+                    agents.append(current)
+                    group["agents"].append(name)
+                elif current is None:
+                    raise ValueError("expected an agent")
+                elif re.match(r"(LOCAL|PERSISTENT|INITIAL)\s*:", statement):
+                    key, value = statement.split(":", 1)
+                    if key.strip() == "INITIAL":
+                        current["initial"] = _assignments(value.strip()[1:-1])
+                    else:
+                        current[key.strip().lower()] = _names(value)
+                elif re.match(r"init\b", statement):
+                    current["init"] = statement.replace(":", " ").split()[1]
+                else:
+                    match = _TRANSITION.fullmatch(statement)
+                    if not match:
+                        raise ValueError("invalid transition")
+                    count, action, local, source, guard, target, updates = match.groups()
+                    current["transitions"].append({
+                        "count": count, "action": action, "local": local, "source": source,
+                        "guard": guard or "", "target": target, "updates": _assignments(updates or "")})
+            except ValueError as exc:
+                raise ValueError("line %d: %s" % (number, exc)) from exc
+
+        group_list = [groups[name] for name in names]
+        for group in group_list:
+            if group["formula"] is None:
                 continue
-
-            if self._is_agent_header(lines[i]):
-                line_from = i
-                i = self._find_agent_end(lines, i + 1)
-                line_to = i
-                agent_max = self._parse_agent_max(lines[line_from])
-                for agent_id in range(1, agent_max + 1):
-                    local_model = LocalModelParser().parse(len(local_models), "".join(lines[line_from:line_to]),
-                                                           agent_id)
-                    local_models.append(local_model)
-                    groups[-1]['models'].append(len(local_models) - 1)
-            elif self._is_persistent_header(lines[i]):
-                persistent = self._parse_list(lines[i])
-                i += 1
-            elif self._is_formula_header(lines[i]):
-                formula = self._parse_formula(lines[i])
-                groups[-1]['formula'] = formula
-                i += 1
-            elif self._is_show_epistemic_header(lines[i]):
-                show_epistemic = self._parse_show_epistemic(lines[i])
-                i += 1
-            elif self._is_initial_header(lines[i]):
-                initial = self._parse_initial(lines[i])
-                i += 1
-            elif self._is_group_header(lines[i]):
-                group_name = self._parse_group(lines[i])
-                groups.append({'models': [], 'formula': "", 'name': group_name})
-                i += 1
-            elif self._is_conf_header(lines[i]):
-                i += 1
-
-        result = []
-        for group_id in range(len(groups)):
-            if groups[group_id]['formula'] == "":
-                continue
-
-            group_props = set()
-            for local_id in groups[group_id]['models']:
-                group_props.update(local_models[local_id].local)
-                group_props.update(local_models[local_id].interface)
-
-            new_local_models = copy.deepcopy(local_models)
-            for local_id in range(len(new_local_models)):
-                if local_id in groups[group_id]['models']:
-                    continue
-
-                new_local_models[local_id].remove_props(group_props)
-
-            result.append(GlobalModel(new_local_models, reduction, bounded_vars, persistent, coalition, goal, logicType,
-                                      groups[group_id]['formula'],
-                                      show_epistemic,
-                                      semantics, initial, f"Assumption {groups[group_id]['name']}"))
-
-        global_model = GlobalModel(local_models, reduction, bounded_vars, persistent, coalition, goal, logicType,
-                                      groups[0]['formula'],
-                                      show_epistemic,
-                                      semantics, initial, 'Global')
-
-        return result, global_model
-
-    def parseString(self, string: str):
-        lines = string.splitlines()
-        for i in range(0, len(lines)):
-            if not lines[i].endswith("\n"):
-                lines[i] += "\n"
-        return self.parseLines(lines)
-
-
-    def parseFile(self, file_name: str) -> List[GlobalModel]:
-        """
-        Parse model from the file.
-        :param file_name: Name of the file.
-        :return: None.
-        """
-        input_file = open(file_name, "r")
-        lines = input_file.readlines()
-        input_file.close()
-        return self.parseLines(lines)
+            if not group["agents"] or not set(group["coalition"]) <= set(group["agents"]):
+                raise ValueError("formula of group %s may only name agents from that group" % group["name"])
+            visible = set(group["formula_names"])
+            for agent in agents:
+                if agent["group"] == group["name"]:
+                    visible.update(agent["local"] or [])
+                    for transition in agent["transitions"]:
+                        visible.update(transition["updates"])
+                        if transition["guard"]:
+                            visible.update(re.findall(_IDENT, transition["guard"]))
+            group["visible"] = visible
+        spec = AssumptionSpecification(agents, group_list)
+        if not any(group["formula"] for group in group_list):
+            raise ValueError("assumption specification requires a FORMULA in at least one group")
+        for _, text in self.generate(spec):
+            NewGlobalModelParser().parseFromString(text)
+        return spec
 
     @staticmethod
-    def _is_group_header(line: str):
-        return line[0:5] == "Group"
-
-    @staticmethod
-    def _is_conf_header(line: str):
-        return line[0:4] == "Conf"
-
-    @staticmethod
-    def _is_show_epistemic_header(line: str):
-        return line[0:14] == "SHOW_EPISTEMIC"
-
-    @staticmethod
-    def _is_comment_line(line: str):
-        return line[0] == "%"
-
-    @staticmethod
-    def _is_agent_header(line: str):
-        return line[0:5] == "Agent"
-
-    @staticmethod
-    def _is_persistent_header(line: str):
-        return line[0:10] == "PERSISTENT"
-
-    @staticmethod
-    def _is_formula_header(line: str):
-        return line[0:7] == "FORMULA"
-
-    @staticmethod
-    def _is_semantics_header(line: str):
-        return line[0:9] == "SEMANTICS"
-
-    @staticmethod
-    def _is_initial_header(line: str):
-        return line[0:7] == "INITIAL"
-
-    @staticmethod
-    def _parse_group(line: str) -> str:
-        name = line.split(" ")[1]
-        name = name.strip(": \n")
-        return name
-
-    @staticmethod
-    def _parse_initial(line: str) -> Dict:
-        props = {}
-        _, line = line.split("[")
-        line = line.split("]")[0]
-        variables = line.split(",")
-        for variable in variables:
-            variable = variable.strip(" ")
-            prop, val = variable.split("=")
-            prop = prop.strip(" ")
-            val = val.strip(" ")
-            if val.casefold() == "true":
-                val = True
-            elif val.casefold() == "false":
-                val = False
-            else:
-                try:
-                    val = int(val)
-                except ValueError:
-                    pass
-            props[prop] = val
-        return props
-
-    @staticmethod
-    def _parse_list(line: str) -> List[str]:
-        line = line.split(":")[1]  # string after the colon
-        line = line.strip().strip("[").strip("]")  # strip whitespace and square brackets
-        red = []
-        for element in line.split(","):
-            red.append(element.strip())
-        return red
-
-    @staticmethod
-    def _parse_agent_max(line: str) -> int:
-        if len(line.split("[")) > 1:
-            return int(line.split("[")[1].split("]")[0])
-        return 1
-
-    @staticmethod
-    def _parse_logic(line: str) -> LogicType:
-        logicStr = line.split(":")[1].strip(" ").strip()
-        if logicStr == "ATL":
-            return LogicType.ATL
-        elif logicStr == "CTL":
-            return LogicType.CTL
-        else:
-            return LogicType.ATL
-
-    @staticmethod
-    def _parse_formula(line: str) -> str:
-        return line.split(":")[1].strip(" ")
-
-    @staticmethod
-    def _parse_semantics(line: str) -> str:
-        return line.split(":")[1].strip(" ").strip("\n")
-
-    @staticmethod
-    def _parse_show_epistemic(line: str) -> bool:
-        return line.split(":")[1].strip(" ").casefold() == "true"
-
-    def _find_agent_end(self, lines: List[str], line_index: int) -> int:
-        while line_index < len(lines) and not StringTools.is_blank_line(
-                lines[line_index]) and not self._is_agent_header(lines[line_index]):
-            line_index += 1
-        return line_index
-
-
-if __name__ == "__main__":
-    assumption_parser = AssumptionParser()
-    filename = "robots_assumption"
-    # global_models = assumption_parser.parse("train_controller_assumption.txt")
-    global_models = assumption_parser.parseFile(f"{filename}.txt")
-
-    for model_id in range(len(global_models)):
-        file = open(f"{filename}_{model_id}.txt", "w")
-        file.write(f"{global_models[model_id]}")
-        file.close()
+    def generate(spec):
+        """Yield (name, specification text) for the global model and each group with a formula."""
+        yield "global", spec.global_model()
+        for group in spec.groups:
+            if group["formula"]:
+                yield "assumption-" + group["name"], spec.group_models(group)
