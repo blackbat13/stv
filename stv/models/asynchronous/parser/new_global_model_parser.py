@@ -10,7 +10,11 @@ from stv.models.asynchronous.global_model import LogicType
 
 
 _IDENT = r"[A-Za-z_][A-Za-z_0-9]*"
-SEMANTICS = ("asynchronous", "synchronous")
+SEMANTICS = ("asynchronous-actions", "asynchronous-variables")
+_SEMANTICS_MODES = {
+    "asynchronous-actions": "asynchronous",
+    "asynchronous-variables": "synchronous",
+}
 _NUMERIC = (ast.Constant, getattr(ast, "Num", ast.Constant))
 _LITERALS = _NUMERIC + (getattr(ast, "NameConstant", ast.Constant),)
 _AGENT = re.compile(r"Agent\s+(%s)\s*:" % _IDENT)
@@ -64,12 +68,13 @@ def _statements(text):
         if token == "Agent":
             take()
             take(":")
-        elif token in ("LOCAL", "PERSISTENT", "INITIAL"):
+        elif token in ("LOCAL", "INTERFACE", "PERSISTENT", "INITIAL"):
             take(":")
             bracket()
         elif token == "SEMANTICS":
             take(":")
-            take()
+            while index < len(tokens) and tokens[index][1] == line_number:
+                take()
         elif token == "init":
             if index < len(tokens) and tokens[index][0] == ":":
                 take(":")
@@ -107,6 +112,42 @@ def _names(text):
     if len(set(items)) != len(items):
         raise ValueError("duplicate identifier in list")
     return items
+
+
+def _validate_interfaces(agents, asynchronous_variables, updates_by_agent):
+    for agent in agents:
+        if agent["interface"] is not None and not asynchronous_variables:
+            raise ValueError("INTERFACE is only allowed with SEMANTICS: asynchronous-variables "
+                             "(agent %s)" % agent["name"])
+        if asynchronous_variables and agent["interface"] is None:
+            raise ValueError("agent %s must declare INTERFACE under "
+                             "SEMANTICS: asynchronous-variables" % agent["name"])
+
+    if not asynchronous_variables:
+        return
+
+    local_owners = {}
+    for agent in agents:
+        for variable in agent["local"] or []:
+            local_owners.setdefault(variable, set()).add(agent["name"])
+
+    for agent, updates in zip(agents, updates_by_agent):
+        local = set(agent["local"] or [])
+        interface = set(agent["interface"])
+        for variable in agent["interface"]:
+            if variable in local:
+                raise ValueError("INTERFACE variable %r for agent %s cannot also be LOCAL "
+                                 "to that agent" % (variable, agent["name"]))
+            if not (local_owners.get(variable, set()) - {agent["name"]}):
+                raise ValueError("INTERFACE variable %r for agent %s must be LOCAL to another "
+                                 "agent" % (variable, agent["name"]))
+        for variable in updates:
+            if variable in interface:
+                raise ValueError("agent %s cannot modify INTERFACE variable %r"
+                                 % (agent["name"], variable))
+            if local_owners.get(variable, set()) - {agent["name"]} and variable not in local:
+                raise ValueError("agent %s cannot modify LOCAL variable %r owned by another agent"
+                                 % (agent["name"], variable))
 
 
 def _assignments(text):
@@ -229,13 +270,14 @@ class NewGlobalModelParser:
                     name = header.group(1)
                     if any(agent["name"] == name for agent in agents):
                         raise ValueError("duplicate agent %s" % name)
-                    current = {"name": name, "local": [], "persistent": [], "initial": {},
+                    current = {"name": name, "local": [], "interface": None,
+                               "persistent": [], "initial": {},
                                "init": None, "transitions": [], "declarations": set()}
                     agents.append(current)
                 elif re.match(r"^SEMANTICS\s*:", line):
                     if semantics is not None:
                         raise ValueError("duplicate SEMANTICS")
-                    semantics = line.split(":", 1)[1].strip()
+                    semantics = re.sub(r"\s+", "", line.split(":", 1)[1])
                     if semantics not in SEMANTICS:
                         raise ValueError("SEMANTICS must be one of: %s" % ", ".join(SEMANTICS))
                 elif re.match(r"^FORMULA\s*:", line):
@@ -245,7 +287,7 @@ class NewGlobalModelParser:
                     current = None
                 elif current is None:
                     raise ValueError("expected an agent or FORMULA")
-                elif re.match(r"^(LOCAL|PERSISTENT|INITIAL)\s*:", line):
+                elif re.match(r"^(LOCAL|INTERFACE|PERSISTENT|INITIAL)\s*:", line):
                     key, value = line.split(":", 1)
                     key = key.strip()
                     if key in current["declarations"]:
@@ -284,6 +326,12 @@ class NewGlobalModelParser:
         formula_text, coalition = formula
         if any(name not in {agent["name"] for agent in agents} for name in coalition):
             raise ValueError("formula references an unknown agent")
+
+        updates_by_agent = [
+            {name for transition, _ in agent["transitions"] for name in transition.props}
+            for agent in agents
+        ]
+        _validate_interfaces(agents, semantics == "asynchronous-variables", updates_by_agent)
 
         shared = {}
         initial = {}
@@ -330,7 +378,7 @@ class NewGlobalModelParser:
                         transitions.append([])
                 transitions[states[transition.state_from]].append(transition)
             local_models.append(LocalModel(agent_id, agent["name"], states, transitions, [], actions,
-                                           [], agent["local"]))
+                                           agent["interface"] or [], agent["local"]))
         for action, participants in shared.items():
             counts = {count for values in participants.values() for count in values}
             if counts != {len(participants)}:
@@ -338,4 +386,4 @@ class NewGlobalModelParser:
         if all_persistent:
             persistent = list(dict.fromkeys(variables))
         return GlobalModel(local_models, [], [], persistent, [], [], LogicType.ATL, formula_text,
-                           True, semantics or "asynchronous", initial)
+                           True, _SEMANTICS_MODES[semantics or "asynchronous-actions"], initial)

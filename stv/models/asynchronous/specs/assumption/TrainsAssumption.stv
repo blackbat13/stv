@@ -2,6 +2,7 @@ Group 1:
 
 Agent Train1:
 LOCAL: [Train1_pos]
+INTERFACE: []
 INITIAL: [Train1_pos:=1]
 init idle
 shared[2] in_Train1[in_Train1]: idle [Train1_pos==1] -> idle [Train1_pos:=2]
@@ -14,6 +15,7 @@ Group 2:
 
 Agent Train2:
 LOCAL: [Train2_pos]
+INTERFACE: []
 INITIAL: [Train2_pos:=1]
 init idle
 shared[2] in_Train2[in_Train2]: idle [Train2_pos==1] -> idle [Train2_pos:=2]
@@ -26,6 +28,7 @@ Group 3:
 
 Agent Controller:
 LOCAL: []
+INTERFACE: []
 init green
 shared[2] in_Train1[in]: green -> red
 shared[2] out_Train1[out]: red -> green

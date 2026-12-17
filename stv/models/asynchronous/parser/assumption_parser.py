@@ -9,11 +9,13 @@ The specification is a model in the new format whose agents are divided into gro
     Group 2:
     Agent B: ...
 
-An optional ``SEMANTICS: asynchronous|synchronous`` line sets the semantics of the global model.
-For every group with a FORMULA a separate specification is produced, with ``SEMANTICS: synchronous``
+An optional ``SEMANTICS: asynchronous-actions|asynchronous-variables`` line is accepted.
+Every generated specification, including the global model, uses
+``SEMANTICS: asynchronous-variables``
 (synchronization over variables rather than only actions). In it the agents of
 the other groups are abstracted: variables outside the group's view are removed from their
 guards (treated as true), updates, and declarations.
+Every agent must provide an ``INTERFACE`` list, which may be empty.
 """
 
 import ast
@@ -21,7 +23,8 @@ import re
 from pathlib import Path
 
 from stv.models.asynchronous.parser.new_global_model_parser import (
-    NewGlobalModelParser, SEMANTICS, _AGENT, _IDENT, _TRANSITION, _assignments, _formula, _guard, _names, _statements)
+    NewGlobalModelParser, SEMANTICS, _AGENT, _IDENT, _TRANSITION, _assignments, _formula,
+    _guard, _names, _statements, _validate_interfaces)
 
 _GROUP = re.compile(r"\s*Group\s+(\w+)\s*:\s*(?:#.*)?")
 _COMPARISONS = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">="}
@@ -83,20 +86,19 @@ def _render_guard(text, visible):
 class AssumptionSpecification:
     """Parsed assumption specification with its agent groups."""
 
-    def __init__(self, agents, groups, semantics="asynchronous"):
+    def __init__(self, agents, groups):
         self.agents = agents
         self.groups = groups
-        self.semantics = semantics
 
     def group_models(self, group):
         """Specification text for one group, with the other agents abstracted."""
         visible = set(group["visible"])
-        return self._render(visible, set(group["agents"]), group["formula"], "synchronous")
+        return self._render(visible, set(group["agents"]), group["formula"], "asynchronous-variables")
 
     def global_model(self):
         """Specification text containing all agents and the first group formula."""
         formula = next((group["formula"] for group in self.groups if group["formula"]), None)
-        return self._render(None, set(), formula, self.semantics)
+        return self._render(None, set(), formula, "asynchronous-variables")
 
     def _render(self, visible, kept, formula, semantics):
         lines = ["SEMANTICS: " + semantics, ""]
@@ -114,6 +116,8 @@ class AssumptionSpecification:
         lines = ["Agent %s:" % agent["name"]]
         if agent["local"] is not None:
             lines.append("LOCAL: [%s]" % ", ".join(keep(agent["local"])))
+        if agent["interface"] is not None:
+            lines.append("INTERFACE: [%s]" % ", ".join(keep(agent["interface"])))
         if agent["persistent"] is not None:
             lines.append("PERSISTENT: [%s]" % ", ".join(keep(agent["persistent"])))
         if agent["initial"] is not None:
@@ -167,7 +171,7 @@ class AssumptionParser:
         semantics = None
         for index, (number, statement) in enumerate(statements):
             if statement.startswith("SEMANTICS"):
-                value = statement.split(":", 1)[1].strip()
+                value = re.sub(r"\s+", "", statement.split(":", 1)[1])
                 if semantics is not None or value not in SEMANTICS:
                     raise ValueError("line %d: duplicate or invalid SEMANTICS" % number)
                 semantics = value
@@ -192,18 +196,21 @@ class AssumptionParser:
                     name = _AGENT.fullmatch(statement).group(1)
                     if any(agent["name"] == name for agent in agents):
                         raise ValueError("duplicate agent %s" % name)
-                    current = {"name": name, "group": group["name"], "local": None, "persistent": None,
-                               "initial": None, "init": None, "transitions": []}
+                    current = {"name": name, "group": group["name"], "local": None, "interface": None,
+                               "persistent": None, "initial": None, "init": None, "transitions": []}
                     agents.append(current)
                     group["agents"].append(name)
                 elif current is None:
                     raise ValueError("expected an agent")
-                elif re.match(r"(LOCAL|PERSISTENT|INITIAL)\s*:", statement):
+                elif re.match(r"(LOCAL|INTERFACE|PERSISTENT|INITIAL)\s*:", statement):
                     key, value = statement.split(":", 1)
-                    if key.strip() == "INITIAL":
+                    key = key.strip()
+                    if key == "INTERFACE" and current["interface"] is not None:
+                        raise ValueError("duplicate INTERFACE")
+                    if key == "INITIAL":
                         current["initial"] = _assignments(value.strip()[1:-1])
                     else:
-                        current[key.strip().lower()] = _names(value)
+                        current[key.lower()] = _names(value)
                 elif re.match(r"init\b", statement):
                     current["init"] = statement.replace(":", " ").split()[1]
                 else:
@@ -218,6 +225,12 @@ class AssumptionParser:
                 raise ValueError("line %d: %s" % (number, exc)) from exc
 
         group_list = [groups[name] for name in names]
+        updates_by_agent = [
+            {name for transition in agent["transitions"] for name in transition["updates"]}
+            for agent in agents
+        ]
+        _validate_interfaces(agents, True, updates_by_agent)
+
         for group in group_list:
             if group["formula"] is None:
                 continue
@@ -227,12 +240,13 @@ class AssumptionParser:
             for agent in agents:
                 if agent["group"] == group["name"]:
                     visible.update(agent["local"] or [])
+                    visible.update(agent["interface"] or [])
                     for transition in agent["transitions"]:
                         visible.update(transition["updates"])
                         if transition["guard"]:
                             visible.update(re.findall(_IDENT, transition["guard"]))
             group["visible"] = visible
-        spec = AssumptionSpecification(agents, group_list, semantics or "asynchronous")
+        spec = AssumptionSpecification(agents, group_list)
         if not any(group["formula"] for group in group_list):
             raise ValueError("assumption specification requires a FORMULA in at least one group")
         for _, text in self.generate(spec):

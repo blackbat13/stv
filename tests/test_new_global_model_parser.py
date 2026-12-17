@@ -73,6 +73,53 @@ FORMULA: <<A>><>x==1
         self.assertTrue(all(model.model.states[edge.next_state]["Local States"] != [0, 0]
                             for edge in edges))
 
+    def test_semantics_keywords_select_existing_generation_modes(self):
+        asynchronous = self.parser.parseFromString(
+            MODEL.replace("FORMULA:", "SEMANTICS: asynchronous-actions\nFORMULA:"))
+        with_interfaces = MODEL.replace("LOCAL: [x]\n", "LOCAL: [x]\nINTERFACE: []\n")
+        with_interfaces = with_interfaces.replace("Agent B:\ninit", "Agent B:\nINTERFACE: [x]\ninit")
+        variable_synchronized = self.parser.parseFromString(
+            with_interfaces.replace("FORMULA:", "SEMANTICS: asynchronous-variables\nFORMULA:"))
+        self.assertEqual(asynchronous.semantics, "asynchronous")
+        self.assertEqual(variable_synchronized.semantics, "synchronous")
+        self.assertEqual(variable_synchronized.local_models[0].interface, [])
+        self.assertEqual(variable_synchronized.local_models[1].interface, ["x"])
+        for legacy_keyword in ("asynchronous", "synchronous"):
+            with self.subTest(keyword=legacy_keyword), self.assertRaises(ValueError):
+                self.parser.parseFromString(
+                    MODEL.replace("FORMULA:", "SEMANTICS: %s\nFORMULA:" % legacy_keyword))
+
+    def test_interface_declarations_are_required_and_validated(self):
+        asynchronous_variables = "SEMANTICS: asynchronous-variables\n" + MODEL
+        with self.assertRaisesRegex(ValueError, "must declare INTERFACE"):
+            self.parser.parseFromString(asynchronous_variables)
+
+        with_interfaces = MODEL.replace("LOCAL: [x]\n", "LOCAL: [x]\nINTERFACE: []\n")
+        with_interfaces = with_interfaces.replace("Agent B:\ninit", "Agent B:\nINTERFACE: [x]\ninit")
+        valid = "SEMANTICS: asynchronous-variables\n" + with_interfaces
+        action_semantics_with_interfaces = MODEL.replace(
+            "LOCAL: [x]\n", "LOCAL: [x]\nINTERFACE: []\n")
+        with self.assertRaisesRegex(ValueError, "only allowed with"):
+            self.parser.parseFromString(action_semantics_with_interfaces)
+
+        invalid_cases = (
+            (with_interfaces.replace("INTERFACE: [x]", "INTERFACE: [missing]"),
+             "must be LOCAL to another agent"),
+            (with_interfaces.replace("Agent A:\nLOCAL: [x]\nINTERFACE: []",
+                                     "Agent A:\nLOCAL: [x]\nINTERFACE: [x]"),
+             "cannot also be LOCAL"),
+            (with_interfaces.replace("shared[2] second[right]: q0 -> q2",
+                                     "shared[2] second[right]: q0 -> q2 [x:=2]"),
+             "cannot modify INTERFACE variable"),
+            (with_interfaces.replace("INTERFACE: [x]", "INTERFACE: []").replace(
+                "shared[2] second[right]: q0 -> q2",
+                "shared[2] second[right]: q0 -> q2 [x:=2]"),
+             "cannot modify LOCAL variable .* owned by another agent"),
+        )
+        for spec, error in invalid_cases:
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                self.parser.parseFromString(valid.split("\n", 1)[0] + "\n" + spec)
+
     def test_private_alias_and_default_shared_alias(self):
         spec = """
 Agent A:

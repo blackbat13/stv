@@ -120,7 +120,7 @@ def main(argv=None):
         model.reduction_variables = args.reduction_var
 
     if args.reduce and model.semantics != "asynchronous":
-        parser.error("--reduce supports only SEMANTICS: asynchronous")
+        parser.error("--reduce supports only SEMANTICS: asynchronous-actions")
 
     start = time.perf_counter()
     model.generate(reduction=args.reduce)
