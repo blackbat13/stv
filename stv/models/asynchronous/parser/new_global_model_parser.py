@@ -165,6 +165,31 @@ def _assignments(text):
     return result
 
 
+def _transition_updates(text):
+    result = {}
+    if not text.strip():
+        return result
+    for item in text.split(","):
+        match = re.fullmatch(
+            r"\s*(%s)\s*(?::=|=)\s*(?:(%s)\s*([+-])\s*(\d+)|(%s)|(-?\s*\d+))\s*"
+            % (_IDENT, _IDENT, _IDENT), item)
+        if not match:
+            raise ValueError("expected an integer assignment, variable copy, or "
+                             "self-relative integer update")
+        name, source, operator, amount, reference, value = match.groups()
+        if name in result:
+            raise ValueError("duplicate assignment to %s" % name)
+        if source is not None:
+            if source != name:
+                raise ValueError("relative updates must reference the assigned variable")
+            result[name] = (operator, int(amount))
+        elif reference is not None:
+            result[name] = ("", "?" + reference)
+        else:
+            result[name] = ("", int(value.replace(" ", "")))
+    return result
+
+
 def _guard(text):
     if not text:
         return [], ""
@@ -313,7 +338,7 @@ class NewGlobalModelParser:
                     if count is not None and int(count) < 1:
                         raise ValueError("shared participant count must be positive")
                     conditions, condition_string = _guard(guard)
-                    props = {key: ("", value) for key, value in _assignments(updates or "").items()}
+                    props = _transition_updates(updates or "")
                     transition = LocalTransition(source, target, action, count is not None,
                                                  conditions, props, condition_string)
                     transition.prot_name = local if local is not None else action

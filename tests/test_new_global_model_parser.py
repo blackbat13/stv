@@ -60,6 +60,24 @@ FORMULA: <<A>><>x==1
             model.generate()
             self.assertIn(expected, [dict(state.props) for state in model._states])
 
+    def test_self_relative_transition_updates_and_variable_copies(self):
+        spec = """
+Agent A:
+LOCAL: [x, y]
+PERSISTENT: [x, y]
+INITIAL: [x:=0, y:=9]
+init q0
+copy: q0 -> q1 [x:=y]
+increment: q1 -> q2 [x:=x+50]
+FORMULA: <<A>><>x==59
+"""
+        model = self.parser.parseFromString(spec)
+        model.generate()
+        self.assertIn({"x": 59, "y": 9}, [dict(state.props) for state in model._states])
+        transitions = model.local_models[0].transitions
+        self.assertEqual(transitions[0][0].props, {"x": ("", "?y")})
+        self.assertEqual(transitions[1][0].props, {"x": ("+", 50)})
+
     def test_shared_local_names_and_formula(self):
         model = self.parser.parseFromString(MODEL)
         model.generate()
@@ -174,7 +192,7 @@ FORMULA: <<A>><>1==1
     def test_rejects_unrepresentable_models(self):
         for spec in (
             MODEL.replace("shared[2] second[right]", "shared[3] second[right]"),
-            MODEL.replace("x:=1", "x:=x+1"),
+            MODEL.replace("x:=1", "x:=y+1"),
             MODEL.replace("x==1\n", "x<=1\n"),
             MODEL.replace("FORMULA: <<A>><>x==1", "FORMULA: <<Missing>><>x==1"),
             MODEL.replace("shared[2] first[left]: q0 -> q1",
