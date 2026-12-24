@@ -322,6 +322,7 @@ class BridgeModel(ModelGenerator):
         return readable_board
 
     def get_model_winning_states(self) -> Set[int]:
+        # Formula: <<N>> F win
         winning = set()
 
         for state_id, state in enumerate(self.states):

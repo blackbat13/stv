@@ -137,6 +137,7 @@ class CastleModel(ModelGenerator):
         return actions
 
     def get_model_winning_states(self) -> Set[int]:
+        # Formula <<c0>> F defeated_2
         winning = set()
 
         for state_id, state in enumerate(self.states):

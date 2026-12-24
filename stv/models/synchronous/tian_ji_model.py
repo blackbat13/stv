@@ -75,6 +75,7 @@ class TianJiModel(ModelGenerator):
         pass
 
     def get_model_winning_states(self) -> Set[int]:
+        # Formula: <<TianJi>> F win
         winning = set()
 
         for state_id, state in enumerate(self.states):
