@@ -10,17 +10,8 @@
 Currently there are several models implemented in the tool. 
 It is also possible to define other models using simple input language.
 
-Available models:
-+ Bridge scenario (two versions)
-+ Castles
-+ Dining Cryptographers
-+ Machines and Robots in the factory (several versions)
-+ Tian Ji
-+ Drones and pollution
-+ Random model
-+ Asynchronous models
-+ Selene e-voting protocol
-+ Simple voting model (two versions)
+Available built-in synchronous models: Bridge, Castles, and Tian Ji.
+Asynchronous models can be supplied as specifications.
 
 ## Other models
 To create some of the models used in a various experiments, other model-checker tools were used.
@@ -49,12 +40,38 @@ UPPAAL:
 pip install -r requirements.txt
 ```
 
+### Built-in synchronous models
+
+Select a generated model instead of providing a specification. For example:
+
+```sh
+python verify_async.py --synchronous tianji --horses 2 --verify
+python verify_async.py --synchronous castles --castle-sizes 1 1 1 --castle-life 1 1 1 --verify
+python verify_async.py --synchronous bridge --cards-available 1 --end-cards 1 --hand 144 --hand 143 --hand 142 --hand 141 --verify
 ```
-python main.py generate-spec sai
-python main.py verify synchronous tianji
-python main.py verify synchronous castles
-python main.py verify synchronous bridge
-```
+
+Tian Ji requires a positive number of horses per player. Castles requires three
+positive agent counts and three positive life values, ordered by castle. The
+formula `<<c0>> F defeated_2` controls the first agent (ID 0) and targets the
+third castle. Tian Ji verifies `<<TianJi>> F win` (agent 0). Bridge verifies
+`<<N>> F win` (agent 0 controls North and South). All formulas use each model's
+hardcoded winning-state function.
+
+For Bridge, `--cards-available` is the number of ranks, from 1 to 13, starting
+with ace (14), then king (13), and so on. `--end-cards` is the number of cards
+per player, no greater than the number of ranks. Provide four `--hand` values in
+North, East, South, West order; each is a comma-separated list of distinct
+numeric cards. A card is `rank * 10 + suit`, with suits 4, 3, 2, 1 for spades,
+hearts, diamonds, clubs. The model generates all possible allocations of the
+given East/West cards; verification starts from state 0, the supplied deal.
+
+The options `--verify`, `--algorithm`, `--dot-dir`, and `--overwrite` work as
+described below. Each synchronous model writes only `<model>-GlobalModel.dot`;
+there are no separate local models. State labels include the generated state
+values and edges show joint actions. Validated strategy edges reachable from
+state 0 are red. Verification starts at state 0, including for Bridge's
+multiple initial deals. Reduction and assumption/bisimulation modes apply only
+to asynchronous specifications.
 
 ### Asynchronous model generation and verification
 
@@ -201,7 +218,7 @@ Python 3 interpreter and run it with a separate specification file:
 python3 stv.pyz model.stv --verify --algorithm domino --dot-dir graphs
 ```
 
-The archive includes the asynchronous CLI and project Python modules, but not
+The archive includes the CLI and project Python modules, but not
 example specifications, Python itself, or Graphviz. Graphviz is only needed to
 render the generated DOT files, not to create them.
 

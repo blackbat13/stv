@@ -48,6 +48,13 @@ class BuildZipappTests(unittest.TestCase):
                     self.assertIn(expected, result.stdout)
                     self.assertTrue((dot_dir / "model-GlobalModel.dot").is_file())
                     self.assertTrue((dot_dir / "model-LocalModel_A.dot").is_file())
+            result = subprocess.run([sys.executable, "-I", "-S", str(archive),
+                                     "--synchronous", "tianji", "--horses", "2", "--verify",
+                                     "--dot-dir", str(root / "synchronous")],
+                                    cwd=root, text=True, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Formula: <<TianJi>> F win", result.stdout)
+            self.assertTrue((root / "synchronous" / "tianji-GlobalModel.dot").is_file())
 
     def test_custom_path_does_not_overwrite_existing_file(self):
         with tempfile.TemporaryDirectory() as directory:

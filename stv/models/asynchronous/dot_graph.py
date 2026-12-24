@@ -180,3 +180,17 @@ def global_model_dot(model, highlighted=None):
             edges.append('%s->%s[label=%s%s]' %
                          (_quote(state_id), _quote(edge.next_state), _quote(label), color))
     return _graph(name, "GlobalModel", nodes, edges)
+
+
+def synchronous_model_dot(model, name, highlighted=None):
+    highlighted = highlighted or set()
+    nodes = []
+    edges = []
+    for state_id, state in enumerate(model.states):
+        label = "%d\n%s" % (state_id, "\n".join("%s: %s" % item for item in state.items()))
+        nodes.append('%s[label=%s, shape="box"]' % (_quote(state_id), _quote(label)))
+        for index, edge in enumerate(model.model.graph[state_id]):
+            color = ', color="red"' if (state_id, index) in highlighted else ""
+            edges.append('%s->%s[label=%s%s]' %
+                         (_quote(state_id), _quote(edge.next_state), _quote(edge.actions), color))
+    return _graph(name, "GlobalModel", nodes, edges)

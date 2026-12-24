@@ -1,4 +1,4 @@
-"""Build a standalone Python archive for the asynchronous CLI."""
+"""Build a standalone Python archive for the STV CLI."""
 
 import argparse
 import shutil
@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Package the asynchronous CLI as a Python zipapp.")
+    parser = argparse.ArgumentParser(description="Package the STV CLI as a Python zipapp.")
     parser.add_argument("output", nargs="?", type=Path, default=Path("stv.pyz"),
                         help="output archive path (default: stv.pyz)")
     args = parser.parse_args(argv)
