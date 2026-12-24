@@ -1,0 +1,119 @@
+Agent EA:
+LOCAL: [EA_tracker1, EA_tracker1_vote, EA_tracker2, EA_tracker2_vote]
+PERSISTENT: [EA_tracker1, EA_tracker1_vote, EA_tracker2, EA_tracker2_vote]
+INITIAL: [EA_tracker1_vote:=-1, EA_tracker2_vote:=-1]
+init prepare
+shared[2] is_ready[is_ready]: prepare -> start
+gen_trackers1_EA1: start -> generate [EA_tracker1:=1, EA_tracker2:=2]
+gen_trackers2_EA1: start -> generate [EA_tracker1:=2, EA_tracker2:=1]
+shared[4] start_voting[start_voting]: generate -> voting
+shared[2] send_vote1_Voter1[send_vote_Voter1]: voting [EA_tracker1==1] -> voting [EA_tracker1_vote:=1]
+shared[2] send_vote1_Voter1[send_vote_Voter1]: voting [EA_tracker2==1] -> voting [EA_tracker2_vote:=1]
+shared[2] send_vote2_Voter1[send_vote_Voter1]: voting [EA_tracker1==1] -> voting [EA_tracker1_vote:=2]
+shared[2] send_vote2_Voter1[send_vote_Voter1]: voting [EA_tracker2==1] -> voting [EA_tracker2_vote:=2]
+shared[2] send_vote1_VoterC[send_vote_VoterC]: voting [EA_tracker1==2] -> voting [EA_tracker1_vote:=1]
+shared[2] send_fvote1_VoterC[send_vote_VoterC]: voting [EA_tracker1==2] -> voting [EA_tracker1_vote:=1]
+shared[2] send_vote1_VoterC[send_vote_VoterC]: voting [EA_tracker2==2] -> voting [EA_tracker2_vote:=1]
+shared[2] send_fvote1_VoterC[send_vote_VoterC]: voting [EA_tracker2==2] -> voting [EA_tracker2_vote:=1]
+shared[2] send_vote2_VoterC[send_vote_VoterC]: voting [EA_tracker1==2] -> voting [EA_tracker1_vote:=2]
+shared[2] send_fvote2_VoterC[send_vote_VoterC]: voting [EA_tracker1==2] -> voting [EA_tracker1_vote:=2]
+shared[2] send_vote2_VoterC[send_vote_VoterC]: voting [EA_tracker2==2] -> voting [EA_tracker2_vote:=2]
+shared[2] send_fvote2_VoterC[send_vote_VoterC]: voting [EA_tracker2==2] -> voting [EA_tracker2_vote:=2]
+shared[4] finish_voting[finish_voting]: voting -> finish
+shared[2] send_tracker1_Voter1[send_tracker1_Voter1]: finish [EA_tracker1==1] -> finish
+shared[2] send_tracker2_Voter1[send_tracker2_Voter1]: finish [EA_tracker2==1] -> finish
+shared[2] send_tracker1_VoterC[send_tracker1_VoterC]: finish [EA_tracker1==2] -> finish
+shared[2] send_tracker2_VoterC[send_tracker2_VoterC]: finish [EA_tracker2==2] -> finish
+shared[4] finish_sending_trackers[finish_sending_trackers]: finish -> check
+shared[2] check1_tracker1_VoterC[check1_tracker1_VoterC]: check [EA_tracker1_vote == 1] -> check
+shared[2] check1_tracker1_Coercer[check1_tracker1_Coercer]: check [EA_tracker1_vote == 1] -> check
+shared[2] check1_tracker1_Voter1[check1_tracker1_Voter1]: check [EA_tracker1_vote == 1] -> check
+shared[2] check1_tracker2_VoterC[check1_tracker2_VoterC]: check [EA_tracker2_vote == 1] -> check
+shared[2] check1_tracker2_Coercer[check1_tracker2_Coercer]: check [EA_tracker2_vote == 1] -> check
+shared[2] check1_tracker2_Voter1[check1_tracker2_Voter1]: check [EA_tracker2_vote == 1] -> check
+shared[2] check2_tracker1_VoterC[check2_tracker1_VoterC]: check [EA_tracker1_vote == 2] -> check
+shared[2] check2_tracker1_Coercer[check2_tracker1_Coercer]: check [EA_tracker1_vote == 2] -> check
+shared[2] check2_tracker1_Voter1[check2_tracker1_Voter1]: check [EA_tracker1_vote == 2] -> check
+shared[2] check2_tracker2_VoterC[check2_tracker2_VoterC]: check [EA_tracker2_vote == 2] -> check
+shared[2] check2_tracker2_Coercer[check2_tracker2_Coercer]: check [EA_tracker2_vote == 2] -> check
+shared[2] check2_tracker2_Voter1[check2_tracker2_Voter1]: check [EA_tracker2_vote == 2] -> check
+
+Agent Voter1:
+LOCAL: [Voter1_vote, Voter1_tracker1, Voter1_tracker2]
+PERSISTENT: [Voter1_vote, Voter1_tracker1, Voter1_tracker2]
+INITIAL: []
+init start
+shared[4] start_voting[start_voting]: start -> voting
+vote1: voting -> vote [Voter1_vote := 1]
+shared[2] send_vote1_Voter1[send_vote1_Voter1]: vote [Voter1_vote == 1] -> send
+vote2: voting -> vote [Voter1_vote := 2]
+shared[2] send_vote2_Voter1[send_vote2_Voter1]: vote [Voter1_vote == 2] -> send
+shared[4] finish_voting[finish_voting]: vote -> finish
+shared[2] send_tracker1_Voter1[send_tracker1_Voter1]: finish -> tracker [Voter1_tracker1 := 1]
+shared[2] send_tracker2_Voter1[send_tracker2_Voter1]: finish -> tracker [Voter1_tracker2 := 1]
+shared[4] finish_sending_trackers[finish_sending_trackers]: tracker -> check
+shared[2] check1_tracker1_Voter1[check1_tracker1_Voter1]: check -> end [Voter1_tracker1 := 1]
+shared[2] check1_tracker2_Voter1[check1_tracker2_Voter1]: check -> end [Voter1_tracker2 := 1]
+shared[2] check2_tracker1_Voter1[check2_tracker1_Voter1]: check -> end [Voter1_tracker1 := 2]
+shared[2] check2_tracker2_Voter1[check2_tracker2_Voter1]: check -> end [Voter1_tracker2 := 2]
+
+Agent VoterC:
+LOCAL: [VoterC_vote, VoterC_tracker, VoterC_required, VoterC_prep_vote, VoterC_punish, VoterC_tracker1, VoterC_tracker2]
+PERSISTENT: [VoterC_vote, VoterC_tracker, VoterC_required, VoterC_prep_vote, VoterC_punish, VoterC_tracker1, VoterC_tracker2]
+INITIAL: []
+init start
+shared[2] coerce1_VoterC[coerce_VoterC]: start -> coerced [VoterC_required := 1]
+select_vote1_VoterC: coerced -> prepared [VoterC_vote:=1, VoterC_prep_vote := 1]
+shared[2] coerce2_VoterC[coerce_VoterC]: start -> coerced [VoterC_required := 2]
+select_vote2_VoterC: coerced -> prepared [VoterC_vote:=2, VoterC_prep_vote := 2]
+shared[2] is_ready[is_ready]: prepared -> ready
+shared[4] start_voting[start_voting]: ready -> voting
+shared[2] VoterC_vote1_rev[VoterC_vote1_rev]: voting [VoterC_vote==1] -> vote
+shared[2] send_vote1_VoterC[send_vote1_VoterC]: vote [VoterC_vote == 1] -> send
+shared[2] VoterC_vote2_rev[VoterC_vote2_rev]: voting [VoterC_vote==2] -> vote
+shared[2] send_vote2_VoterC[send_vote2_VoterC]: vote [VoterC_vote == 2] -> send
+revote_vote_VoterC: send -> voting [VoterC_vote:=VoterC_required]
+skip_revote_select_required_VoterC: send -> votingf [VoterC_vote:=VoterC_required]
+skip_revote_select_prep_VoterC: send -> votingf [VoterC_vote:=VoterC_prep_vote]
+shared[2] send_fvote1_VoterC[send_fvote1_VoterC]: votingf [VoterC_vote==1] -> sendf
+shared[2] send_fvote2_VoterC[send_fvote2_VoterC]: votingf [VoterC_vote==2] -> sendf
+shared[4] finish_voting[finish_voting]: sendf -> finish
+shared[2] send_tracker1_VoterC[send_tracker1_VoterC]: finish -> tracker [VoterC_tracker:=1]
+shared[2] send_tracker2_VoterC[send_tracker2_VoterC]: finish -> tracker [VoterC_tracker:=2]
+shared[4] finish_sending_trackers[finish_sending_trackers]: tracker -> trackers_sent
+shared[2] give1_VoterC[give1_VoterC]: trackers_sent -> interact
+shared[2] give2_VoterC[give2_VoterC]: trackers_sent -> interact
+shared[2] not_give_VoterC[not_give_VoterC]: trackers_sent -> interact
+shared[2] punish_VoterC[interact_VoterC]: interact -> check [VoterC_punish:=1]
+shared[2] not_punish_VoterC[interact_VoterC]: interact -> check [VoterC_punish:=0]
+shared[2] check1_tracker1_VoterC[check1_tracker1_VoterC]: check -> end [VoterC_tracker1:=1]
+shared[2] check1_tracker2_VoterC[check1_tracker2_VoterC]: check -> end [VoterC_tracker2:=1]
+shared[2] check2_tracker1_VoterC[check2_tracker1_VoterC]: check -> end [VoterC_tracker1:=2]
+shared[2] check2_tracker2_VoterC[check2_tracker2_VoterC]: check -> end [VoterC_tracker2:=2]
+
+Agent Coercer:
+LOCAL: [Coercer_finish, Coercer_VoterC_vote, Coercer_VoterC_tracker, Coercer_VoterC_required, Coercer_tracker1, Coercer_tracker2]
+PERSISTENT: [Coercer_finish, Coercer_VoterC_vote, Coercer_VoterC_tracker, Coercer_VoterC_required, Coercer_tracker1, Coercer_tracker2]
+INITIAL: []
+init coerce
+shared[2] coerce1_VoterC[coerce1_VoterC]: coerce -> coerce [Coercer_VoterC_required := 1]
+shared[2] coerce2_VoterC[coerce2_VoterC]: coerce -> coerce [Coercer_VoterC_required := 2]
+shared[4] start_voting[start_voting]: coerce -> voting
+shared[2] VoterC_vote1_rev[VoterC_vote]: voting -> voting [Coercer_VoterC_vote:=1]
+shared[2] VoterC_vote2_rev[VoterC_vote]: voting -> voting [Coercer_VoterC_vote:=2]
+shared[4] finish_voting[finish_voting]: voting -> finish
+shared[4] finish_sending_trackers[finish_sending_trackers]: finish -> trackers_sent
+shared[2] give1_VoterC[interact_VoterC]: trackers_sent -> trackers_sent [Coercer_VoterC_tracker:=1]
+shared[2] give2_VoterC[interact_VoterC]: trackers_sent -> trackers_sent [Coercer_VoterC_tracker:=2]
+shared[2] not_give_VoterC[interact_VoterC]: trackers_sent -> trackers_sent [Coercer_VoterC_tracker := 0]
+to_check_Coercer: trackers_sent -> check
+shared[2] check1_tracker1_Coercer[check1_tracker1_Coercer]: check -> check [Coercer_tracker1:=1]
+shared[2] check1_tracker2_Coercer[check1_tracker2_Coercer]: check -> check [Coercer_tracker2:=1]
+shared[2] check2_tracker1_Coercer[check2_tracker1_Coercer]: check -> check [Coercer_tracker1:=2]
+shared[2] check2_tracker2_Coercer[check2_tracker2_Coercer]: check -> check [Coercer_tracker2:=2]
+to_interact_Coercer: check -> interact
+shared[2] punish_VoterC[punish_VoterC]: interact -> interact
+shared[2] not_punish_VoterC[not_punish_VoterC]: interact -> interact
+finish_Coercer: interact -> end [Coercer_finish:=1]
+
+FORMULA: <<Coercer>>[](Coercer_finish==0 || VoterC_vote!=-1)

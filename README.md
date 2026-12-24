@@ -218,14 +218,17 @@ the global state. If no agent declares `PERSISTENT`, all variables (from `LOCAL`
 the declared variables persist.
 
 The parser targets the existing non-probabilistic `GlobalModel`, not all
-features in the newer grammar. It accepts integer-literal assignments, guards
+features in the newer grammar. It accepts integer assignments, variable copies,
+self-relative integer increments and decrements in transitions, guards
 using integer comparisons, `+`, `-`, `*`, `&&`, `||` and `!`, and ATL formulas
 with a nonempty coalition, `<>` or `[]`, and Boolean combinations of `==`,
-`!=`, or `>` comparisons. It rejects unsupported constructs, including
-probabilities, epistemic operators, arithmetic assignments, and multiple
-formula goals. Shared participant counts must match their declarations; to avoid ambiguities in
-`GlobalModel`, a shared action may occur only once per agent and source state,
-and must have the same local name across that agent's states.
+`!=`, or `>` comparisons with integer literals (including negative integers).
+It rejects unsupported constructs, including probabilities, epistemic operators,
+other arithmetic assignments, and multiple formula goals. Shared participant
+counts must match their declarations, and a shared action must have the same
+local name across an agent's states. Multiple transitions for the same shared
+action and source state are allowed, but at most one may have a true guard in
+any reachable state; overlapping enabled alternatives cause a generation error.
 
 ## Graphical Interface
 

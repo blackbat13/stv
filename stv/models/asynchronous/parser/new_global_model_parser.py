@@ -252,12 +252,17 @@ def _formula(text):
                 raise ValueError("formula comparison is not supported by GlobalModel")
             operands = []
             for part in (node.left, node.comparators[0]):
-                if not (isinstance(part, ast.Name) or
-                        isinstance(part, _NUMERIC) and
-                        type(part.value if hasattr(part, "value") else part.n) is int):
-                    raise ValueError("formula operands must be names or nonnegative integers")
-                operands.append(part.id if isinstance(part, ast.Name) else
-                                str(part.value if hasattr(part, "value") else part.n))
+                if isinstance(part, ast.Name):
+                    operands.append(part.id)
+                    continue
+                negative = isinstance(part, ast.UnaryOp) and isinstance(part.op, ast.USub)
+                literal = part.operand if negative else part
+                value = None
+                if isinstance(literal, _NUMERIC):
+                    value = literal.value if hasattr(literal, "value") else literal.n
+                if type(value) is not int:
+                    raise ValueError("formula operands must be names or integers")
+                operands.append(str(-value if negative else value))
             left, right = operands
             if isinstance(node.ops[0], ast.Gt) and negated:
                 return "((%s>%s)|(%s=%s))" % (right, left, left, right)
@@ -378,17 +383,11 @@ class NewGlobalModelParser:
             states = {agent["init"]: 0}
             transitions = [[]]
             actions = set()
-            seen = set()
             aliases = {}
             for transition_id, (transition, count) in enumerate(agent["transitions"]):
                 transition.id = transition_id
                 transition.agent_id = agent_id
                 if transition.shared:
-                    key = (transition.action, transition.state_from)
-                    if key in seen:
-                        raise ValueError("agent %s has multiple shared transitions for %s in %s"
-                                         % (agent["name"], *key))
-                    seen.add(key)
                     if transition.action in aliases and aliases[transition.action] != transition.prot_name:
                         raise ValueError("shared action %s has inconsistent local names for %s"
                                          % (transition.action, agent["name"]))

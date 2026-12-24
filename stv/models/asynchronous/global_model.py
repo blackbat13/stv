@@ -275,7 +275,16 @@ class GlobalModel:
         all_transitions: List[LocalTransition] = self._local_models[agent_id].private_transitions_from_state(
             agent_state_id)
         all_transitions += self._local_models[agent_id].shared_transitions_from_state(agent_state_id)
-        return list(filter(lambda transition: transition.check_conditions(state), all_transitions))
+        available = [transition for transition in all_transitions if transition.check_conditions(state)]
+        shared_actions = set()
+        for transition in available:
+            if transition.shared:
+                if transition.action in shared_actions:
+                    raise ValueError("agent %s has multiple enabled shared transitions for %s in %s"
+                                     % (self._local_models[agent_id].agent_name, transition.action,
+                                        transition.state_from))
+                shared_actions.add(transition.action)
+        return available
 
     def _enabled_transitions_in_state(self, state: GlobalState) -> List[List[LocalTransition]]:
         """
@@ -449,7 +458,8 @@ class GlobalModel:
                             break
                 new_state, agents = self._new_state_after_shared_transition(state, actual_transition)
                 new_state_id = self._add_state(new_state)
-                self._add_transition(current_state_id, new_state_id, transition)
+                self._add_transition(current_state_id, new_state_id, transition,
+                                     [item[1] for item in actual_transition])
             elif not transition.shared:
                 new_state = self._new_state_after_private_transition(state, transition)
                 new_state_id = self._add_state(new_state)
@@ -599,7 +609,8 @@ class GlobalModel:
 
                         # print("State g_p:", g_p)
 
-                        self._add_transition(g_state_id, g_p_state_id, a)
+                        origins = self._actual_shared_transitions(g, a) if isinstance(a, SharedTransition) else None
+                        self._add_transition(g_state_id, g_p_state_id, a, origins)
                         if self._add_to_stack(g_p):
                             # print("State g_p:", g_p)
                             # print("State added")
@@ -700,19 +711,22 @@ class GlobalModel:
 
         return result
 
+    def _actual_shared_transitions(self, state: GlobalState, transition: SharedTransition):
+        actual = []
+        for agent_id in transition.agents_list:
+            matches = [tr for tr in self._available_transitions_in_state_for_agent(state, agent_id)
+                       if tr.shared and tr.action == transition.action]
+            if not matches:
+                raise ValueError("Shared transition %s is not enabled for agent %s"
+                                 % (transition.action, agent_id))
+            actual.append(matches[0])
+        return actual
+
     def _successor(self, state: GlobalState, transition: LocalTransition) -> GlobalState:
         if not isinstance(transition, SharedTransition):
             return self._new_state_after_private_transition(state, transition)
-        else:
-            actual = []
-            for agent_id in transition.agents_list:
-                matches = [tr for tr in self._available_transitions_in_state_for_agent(state, agent_id)
-                           if tr.shared and tr.action == transition.action]
-                if not matches:
-                    raise ValueError("Shared transition %s is not enabled for agent %s"
-                                     % (transition.action, agent_id))
-                actual.append(matches[0])
-            return self._new_state_after_shared_transitions_list(state, actual)
+        return self._new_state_after_shared_transitions_list(
+            state, self._actual_shared_transitions(state, transition))
 
     def _add_state(self, state: GlobalState) -> int:
         # state.add_local_state_props(self._local_models)
@@ -781,10 +795,11 @@ class GlobalModel:
         else:
             self._epistemic_states_dictionaries[agent_id][state_str].add(new_state_id)
 
-    def _add_transition(self, state_from: int, state_to: int, transition: LocalTransition):
+    def _add_transition(self, state_from: int, state_to: int, transition: LocalTransition, origins=None):
         self._transitions_count += 1
-        self._model.add_transition(state_from, state_to, self._create_list_of_actions(transition))
-        origins = transition.transition_list if isinstance(transition, SharedTransition) else [transition]
+        if origins is None:
+            origins = transition.transition_list if isinstance(transition, SharedTransition) else [transition]
+        self._model.add_transition(state_from, state_to, self._create_list_of_actions(transition, origins))
         self._transition_origins[state_from].append(list(origins))
 
     def _add_synchronous_transitions(self, state_from: int, state_to: int, transitions: List[LocalTransition]):
@@ -796,14 +811,13 @@ class GlobalModel:
         self._model.add_transition(state_from, state_to, actions)
         self._transition_origins[state_from].append(list(transitions))
 
-    def _create_list_of_actions(self, transition: LocalTransition) -> List[str]:
+    def _create_list_of_actions(self, transition: LocalTransition, origins=None) -> List[str]:
         actions = ['*' for _ in range(self._agents_count)]
 
-        if isinstance(transition, SharedTransition):
-            for tr in transition.transition_list:
-                actions[tr.agent_id] = tr.prot_name
-        else:
-            actions[transition.agent_id] = transition.prot_name
+        if origins is None:
+            origins = transition.transition_list if isinstance(transition, SharedTransition) else [transition]
+        for tr in origins:
+            actions[tr.agent_id] = tr.prot_name
 
         return actions
 

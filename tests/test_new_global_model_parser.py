@@ -163,6 +163,69 @@ FORMULA: <<A>>[](1==1)
                           for index in model.get_formula_winning_states()}
         self.assertEqual(winning_values, {0, 1})
 
+    def test_formula_negative_integer_operands(self):
+        spec = """
+Agent A:
+LOCAL: [x]
+INITIAL: [x:=-1]
+init q0
+move: q0 -> q1 [x:=0]
+FORMULA: <<A>>[](x!=-1)
+"""
+        for expression, expected in (
+                ("x!=-1", {0}), ("x==-1", {-1}),
+                ("x>-1", {0}), ("-1==x", {-1}),
+                ("!(-1>x)", {-1, 0})):
+            with self.subTest(expression=expression):
+                model = self.parser.parseFromString(spec.replace("x!=-1", expression))
+                model.generate()
+                winning = {model.model.states[index]["Propositions"]["x"]
+                           for index in model.get_formula_winning_states()}
+                self.assertEqual(winning, expected)
+
+    def test_shared_action_with_guarded_alternatives(self):
+        spec = """
+Agent A:
+LOCAL: [x]
+INITIAL: [x:=1]
+init q0
+shared[2] sync[choose]: q0 -> q1
+Agent B:
+init q0
+shared[2] sync[accept]: q0 [x==0] -> q1
+shared[2] sync[accept]: q0 [x==1] -> q2
+FORMULA: <<A>><>x==1
+"""
+        for reduction in (False, True):
+            for value, destination in ((0, "q1"), (1, "q2")):
+                with self.subTest(reduction=reduction, value=value):
+                    model = self.parser.parseFromString(spec.replace("x:=1", "x:=%d" % value))
+                    model.generate(reduction=reduction)
+                    edge = model.model.graph[0][0]
+                    self.assertEqual(edge.actions, ["choose", "accept"])
+                    self.assertEqual(model.model.states[edge.next_state]["Local States"],
+                                     [1, 1 if value == 0 else 2])
+                    self.assertEqual(model.transition_origins[0][0][1].state_to, destination)
+
+    def test_overlapping_shared_alternatives_report_ambiguity(self):
+        spec = """
+Agent A:
+LOCAL: [x]
+INITIAL: [x:=1]
+init q0
+shared[2] sync: q0 -> q1
+Agent B:
+init q0
+shared[2] sync: q0 [x==1] -> q1
+shared[2] sync: q0 [x>0] -> q2
+FORMULA: <<A>><>x==1
+"""
+        for reduction in (False, True):
+            with self.subTest(reduction=reduction):
+                model = self.parser.parseFromString(spec)
+                with self.assertRaisesRegex(ValueError, "multiple enabled shared transitions.*sync"):
+                    model.generate(reduction=reduction)
+
     def test_whitespace_and_comments_are_not_statement_boundaries(self):
         spec = MODEL.replace("INITIAL: [x:=0]", "INITIAL: [\n # initial value\n x := 0\n]")
         spec = spec.replace("q0 [x+1==1] -> q1 [x:=1]",
@@ -195,8 +258,6 @@ FORMULA: <<A>><>1==1
             MODEL.replace("x:=1", "x:=y+1"),
             MODEL.replace("x==1\n", "x<=1\n"),
             MODEL.replace("FORMULA: <<A>><>x==1", "FORMULA: <<Missing>><>x==1"),
-            MODEL.replace("shared[2] first[left]: q0 -> q1",
-                          "shared[2] first[left]: q0 -> q1\nshared[2] first[left]: q0 -> q2"),
         ):
             with self.subTest(spec=spec), self.assertRaises(ValueError):
                 self.parser.parseFromString(spec)
